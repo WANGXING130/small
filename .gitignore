@@ -1,0 +1,13 @@
+target/
+node_modules/
+scripts/node_modules/
+!.mvn/wrapper/maven-wrapper.jar
+*.log
+logs/
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+.env
+*.pid

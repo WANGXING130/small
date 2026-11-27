@@ -1,0 +1,80 @@
+package com.mall.seckill.core.service;
+
+import com.mall.seckill.core.entity.ExpiredOrder;
+import com.mall.seckill.core.redis.SeckillLuaExecutor;
+import com.mall.seckill.core.redis.SeckillStateStore;
+import com.mall.seckill.core.repository.SeckillOrderRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class SeckillCancelServiceTest {
+
+    private static final ExpiredOrder ORDER =
+            new ExpiredOrder("S-1", "att-1", 1001L, 2001L, 9L);
+
+    @Mock
+    private SeckillOrderRepository orderRepository;
+    @Mock
+    private SeckillCancelTxService cancelTxService;
+    @Mock
+    private SeckillLuaExecutor luaExecutor;
+    @Mock
+    private SeckillStateStore stateStore;
+
+    private SeckillCancelService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new SeckillCancelService(orderRepository, cancelTxService, luaExecutor, stateStore);
+    }
+
+    @Test
+    void shouldCancelAndTransitionState() {
+        when(orderRepository.findExpired(any(LocalDateTime.class), eq(200))).thenReturn(List.of(ORDER));
+        when(cancelTxService.cancel(ORDER)).thenReturn(true);
+        when(luaExecutor.markCancelled(1001L, 2001L, 9L, "att-1", "S-1")).thenReturn(true);
+
+        int cancelled = service.cancelExpired(200);
+
+        assertThat(cancelled).isEqualTo(1);
+        verify(luaExecutor).markCancelled(1001L, 2001L, 9L, "att-1", "S-1");
+        verify(stateStore).zremPending(1001L, 2001L, 9L, "att-1");
+    }
+
+    @Test
+    void shouldSkipRedisWhenCasFailed() {
+        when(orderRepository.findExpired(any(LocalDateTime.class), eq(200))).thenReturn(List.of(ORDER));
+        when(cancelTxService.cancel(ORDER)).thenReturn(false);
+
+        int cancelled = service.cancelExpired(200);
+
+        assertThat(cancelled).isZero();
+        verifyNoInteractions(luaExecutor, stateStore);
+    }
+
+    @Test
+    void shouldStillClearPendingWhenStateTransitionFails() {
+        when(orderRepository.findExpired(any(LocalDateTime.class), eq(200))).thenReturn(List.of(ORDER));
+        when(cancelTxService.cancel(ORDER)).thenReturn(true);
+        when(luaExecutor.markCancelled(1001L, 2001L, 9L, "att-1", "S-1")).thenReturn(false);
+
+        int cancelled = service.cancelExpired(200);
+
+        assertThat(cancelled).isEqualTo(1);
+        verify(stateStore).zremPending(1001L, 2001L, 9L, "att-1");
+    }
+}

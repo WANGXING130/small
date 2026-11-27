@@ -1,0 +1,9 @@
+{
+  "name": "seckill-scripts",
+  "private": true,
+  "type": "module",
+  "description": "P0-04 technical validation scripts",
+  "dependencies": {
+    "ioredis": "^5.4.1"
+  }
+}

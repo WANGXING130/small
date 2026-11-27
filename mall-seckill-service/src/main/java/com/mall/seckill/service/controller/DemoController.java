@@ -1,0 +1,52 @@
+package com.mall.seckill.service.controller;
+
+import com.mall.common.api.Result;
+import com.mall.seckill.api.dto.ActivityCreateRequest;
+import com.mall.seckill.api.dto.SkuItem;
+import com.mall.seckill.core.service.SeckillActivityAdminService;
+import com.mall.seckill.core.service.SeckillPreheatService;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 仅 local profile 启用的演示入口：一键创建并预热一个 100 库存的秒杀活动。
+ */
+@RestController
+@RequestMapping("/api/v1/admin/seckill")
+@Profile("local")
+public class DemoController {
+
+    private final SeckillActivityAdminService adminService;
+    private final SeckillPreheatService preheatService;
+
+    public DemoController(SeckillActivityAdminService adminService,
+                          SeckillPreheatService preheatService) {
+        this.adminService = adminService;
+        this.preheatService = preheatService;
+    }
+
+    @PostMapping("/demo-setup")
+    public Result<Map<String, Object>> demoSetup() {
+        LocalDateTime now = LocalDateTime.now();
+        long activityId = adminService.create(new ActivityCreateRequest(
+                "DEMO-" + now,
+                now.minusSeconds(60),
+                now.plusHours(1),
+                List.of(new SkuItem(2001L, new BigDecimal("9.90"), 100))));
+        preheatService.preheat(activityId);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("activityId", activityId);
+        payload.put("skuId", 2001);
+        payload.put("stock", 100);
+        payload.put("userIdHint", 1);
+        return Result.ok(payload);
+    }
+}
