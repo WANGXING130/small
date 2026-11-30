@@ -104,6 +104,8 @@ java -jar mall-seckill-service/target/mall-seckill-service-1.0.0-SNAPSHOT.jar \
 | Redis 状态 | `seckill:state:{aid:skuId}` Hash，field=userId |
 | 状态值 | `PENDING:attempt` / `SUCCESS:attempt:orderNo` / `FAILED:attempt` / `CANCELLED:attempt:orderNo` |
 | pending | `seckill:pending:{aid:skuId}` ZSet，member=`userId:attempt` |
+| processed | `seckill:processed:{aid:skuId}` Set，记录终态 attempt，去重优化 |
+| 用户级锁 | `seckill:lock:{aid:skuId}:{userId}`，SET NX PX，按用户+SKU 串行消费者 |
 | 发送异常 | **不回滚**，保持 PENDING，由补偿任务重投 |
 | 结果查询 | `activityId + skuId + userId` |
 | 取消后重抢 | `active_user_key` 生成列仅对进行中/已支付订单唯一 |
@@ -116,11 +118,12 @@ java -jar mall-seckill-service/target/mall-seckill-service-1.0.0-SNAPSHOT.jar \
 
 | 验证项 | 结果 |
 |---|---|
-| `mvn clean package` | 31 个单元测试全部通过 |
+| `mvn clean package` | 35 个单元测试全部通过 |
 | 冒烟 | PENDING → SUCCESS；重复请求返回同一 SUCCESS/orderNo |
 | 超卖专项（100 用户抢 10 库存） | accepted=10，soldOut=90；10 笔成功订单；库存 0/10 |
 | 同用户并发（20 个相同请求） | 全部返回状态；仅 1 笔订单；重复请求同一 orderNo |
 | MQ 重复消费（重放 5 次） | 订单数 1；状态 SUCCESS；pending 0 |
+| 用户级锁 / processed Set | state 含 attempt；processed Set 命中；锁已释放；pending=0；无消费者 ERROR |
 | 消费者停机恢复 | 停机期间 PENDING；重启后 SUCCESS；订单数 1 |
 | Broker 停机 | 200/PENDING，不回滚；DB 0 订单；Redis 库存 4；pending=1 |
 | Broker 恢复 + 补偿 | 补偿重投后 SUCCESS；DB 库存 4/sold 1 |
@@ -189,6 +192,12 @@ seckill:
     ttl-seconds: 60
   state:
     retention-hours: 72            # 必须大于 MQ 消息保留时间
+    processed-set-ttl-hours: 168   # processed attempt Set TTL
+  lock:
+    enabled: true
+    lease-millis: 5000
+    wait-millis: 200
+    retry-interval-millis: 20
   cancel:
     release-quota: true
 ```
@@ -204,7 +213,8 @@ seckill:
 - 管理端接口无 RBAC/审批，`demo-setup`/`debug/replay` 仅 local profile 暴露；
 - 持久层使用 JdbcTemplate 以最小化依赖，正式开发可按团队规范替换 MyBatis-Plus；
 - 消费者失败重试依赖 RocketMQ 默认策略，死信处理与补偿联动待补；
-- 状态 Hash TTL 若小于 MQ 保留时间，迟到消息可能造成二次扣减，生产必须校验配置。
+- 状态 Hash TTL 若小于 MQ 保留时间，迟到消息可能造成二次扣减，生产必须校验配置；
+- 用户级 Redis 锁是减少重复 DB 事务的优化；锁失效时仍由 DB 条件更新、`active_user_key`、attempt CAS 和失败回查兜底。
 
 ## 8. 建议的下一步
 

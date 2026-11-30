@@ -12,6 +12,7 @@ public class SeckillProperties {
     private Job job = new Job();
     private Cancel cancel = new Cancel();
     private State state = new State();
+    private Lock lock = new Lock();
 
     public Mq getMq() {
         return mq;
@@ -67,6 +68,14 @@ public class SeckillProperties {
 
     public void setState(State state) {
         this.state = state;
+    }
+
+    public Lock getLock() {
+        return lock;
+    }
+
+    public void setLock(Lock lock) {
+        this.lock = lock;
     }
 
     public static class Mq {
@@ -250,12 +259,65 @@ public class SeckillProperties {
          */
         private int retentionHours = 72;
 
+        /**
+         * processed attempt Set 的 TTL。Set 只是去重优化，但为了覆盖 MQ/DLQ 的迟到消息，
+         * 应不小于消息最大生命周期。
+         */
+        private int processedSetTtlHours = 168;
+
         public int getRetentionHours() {
             return retentionHours;
         }
 
         public void setRetentionHours(int retentionHours) {
             this.retentionHours = retentionHours;
+        }
+
+        public int getProcessedSetTtlHours() {
+            return processedSetTtlHours;
+        }
+
+        public void setProcessedSetTtlHours(int processedSetTtlHours) {
+            this.processedSetTtlHours = processedSetTtlHours;
+        }
+    }
+
+    public static class Lock {
+        private boolean enabled = true;
+        private long leaseMillis = 5000;
+        private long waitMillis = 200;
+        private long retryIntervalMillis = 20;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public long getLeaseMillis() {
+            return leaseMillis;
+        }
+
+        public void setLeaseMillis(long leaseMillis) {
+            this.leaseMillis = leaseMillis;
+        }
+
+        public long getWaitMillis() {
+            return waitMillis;
+        }
+
+        public void setWaitMillis(long waitMillis) {
+            this.waitMillis = waitMillis;
+        }
+
+        public long getRetryIntervalMillis() {
+            return retryIntervalMillis;
+        }
+
+        public void setRetryIntervalMillis(long retryIntervalMillis) {
+            this.retryIntervalMillis = retryIntervalMillis;
         }
     }
 }

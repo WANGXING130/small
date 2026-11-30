@@ -1,5 +1,6 @@
 package com.mall.seckill.core.redis;
 
+import com.mall.seckill.core.properties.SeckillProperties;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -18,14 +19,17 @@ public class SeckillLuaExecutor {
 
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
+    private final SeckillProperties properties;
     private final DefaultRedisScript<String> deductScript;
     private final DefaultRedisScript<Long> successScript;
     private final DefaultRedisScript<Long> failScript;
     private final DefaultRedisScript<Long> cancelScript;
 
-    public SeckillLuaExecutor(StringRedisTemplate redis, SeckillKeyBuilder keys) {
+    public SeckillLuaExecutor(StringRedisTemplate redis, SeckillKeyBuilder keys,
+                              SeckillProperties properties) {
         this.redis = redis;
         this.keys = keys;
+        this.properties = properties;
         this.deductScript = loadScript("lua/seckill_state_deduct.lua", String.class);
         this.successScript = loadScript("lua/seckill_state_success.lua", Long.class);
         this.failScript = loadScript("lua/seckill_state_fail.lua", Long.class);
@@ -54,8 +58,11 @@ public class SeckillLuaExecutor {
 
     public boolean markSuccess(long activityId, long skuId, long userId, String attempt, String orderNo) {
         Long result = redis.execute(successScript,
-                List.of(keys.stateKey(activityId, skuId), keys.pendingKey(activityId, skuId)),
-                String.valueOf(userId), attempt, orderNo);
+                List.of(keys.stateKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId)),
+                String.valueOf(userId), attempt, orderNo,
+                String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
     }
 
@@ -66,8 +73,10 @@ public class SeckillLuaExecutor {
         Long result = redis.execute(failScript,
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId)),
-                String.valueOf(userId), attempt);
+                        keys.pendingKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId)),
+                String.valueOf(userId), attempt,
+                String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
     }
 
@@ -75,8 +84,10 @@ public class SeckillLuaExecutor {
         Long result = redis.execute(cancelScript,
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId)),
-                String.valueOf(userId), attempt, orderNo);
+                        keys.pendingKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId)),
+                String.valueOf(userId), attempt, orderNo,
+                String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
     }
 
@@ -85,6 +96,10 @@ public class SeckillLuaExecutor {
      */
     public void alignStock(long activityId, long skuId, int stock) {
         redis.opsForValue().set(keys.stockKey(activityId, skuId), String.valueOf(stock));
+    }
+
+    private long processedTtlSeconds() {
+        return properties.getState().getProcessedSetTtlHours() * 3600L;
     }
 
     private static <T> DefaultRedisScript<T> loadScript(String path, Class<T> resultType) {

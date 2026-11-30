@@ -39,6 +39,12 @@ seckill:
     ttl-seconds: 60
   state:
     retention-hours: 72
+    processed-set-ttl-hours: 168
+  lock:
+    enabled: true
+    lease-millis: 5000
+    wait-millis: 200
+    retry-interval-millis: 20
   cancel:
     release-quota: true
 

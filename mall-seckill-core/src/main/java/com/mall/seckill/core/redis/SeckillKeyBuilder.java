@@ -29,6 +29,20 @@ public class SeckillKeyBuilder {
         return "seckill:pending:{" + activityId + ":" + skuId + "}";
     }
 
+    /**
+     * Set: 已进入终态的 attempt，用于快速去重；state 内的 attempt 才是权威归属。
+     */
+    public String processedKey(long activityId, long skuId) {
+        return "seckill:processed:{" + activityId + ":" + skuId + "}";
+    }
+
+    /**
+     * 消费者分布式锁：按用户 + SKU 串行化重复消息，减少并发 DB 事务。
+     */
+    public String lockKey(long activityId, long skuId, long userId) {
+        return "seckill:lock:{" + activityId + ":" + skuId + "}:" + userId;
+    }
+
     public String activityKey(long activityId) {
         return "seckill:activity:{" + activityId + "}";
     }

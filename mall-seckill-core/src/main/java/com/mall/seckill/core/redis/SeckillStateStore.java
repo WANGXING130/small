@@ -28,6 +28,18 @@ public class SeckillStateStore {
         return Optional.of(StateSnapshot.parse(raw.toString()));
     }
 
+    /**
+     * 去重优化：attempt 已进入终态并写入 processed Set。
+     * 注意：正确性以 state 内的 attempt 为准，Set 丢失/过期不影响归属判断。
+     */
+    public boolean isProcessed(long activityId, long skuId, String attempt) {
+        if (attempt == null || attempt.isBlank()) {
+            return false;
+        }
+        Boolean member = redis.opsForSet().isMember(keys.processedKey(activityId, skuId), attempt);
+        return Boolean.TRUE.equals(member);
+    }
+
     public void zremPending(long activityId, long skuId, long userId, String attempt) {
         if (attempt == null || attempt.isBlank()) {
             return;

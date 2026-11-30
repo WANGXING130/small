@@ -2,11 +2,13 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v1.0 |
-| 日期 | 2026-11-26 |
+| 版本 | v1.1 |
+| 日期 | 2026-11-30 |
 | 状态 | 已实现并本地验证 |
 | 取代 | 设计文档 v1.1 中基于 requestId 的幂等实现 |
 | 关联 | 《秒杀商城系统设计文档》《秒杀商城实施执行计划》《P0-04 技术验证报告》 |
+
+> v1.1 变更：保留 state 内的 attempt 作为权威归属；新增 processed attempt Set 作为终态去重优化；新增按 `(aid, skuId, userId)` 的 Redis 分布式锁，用于减少重复 DB 事务；DB 条件更新、active 唯一键与失败回查仍是正确性兜底。
 
 ---
 
@@ -19,7 +21,8 @@
 | 请求结果 | `seckill:result:{requestId}` | state Hash 内的状态值 |
 | 发送异常 | 立即回滚 Redis + 置 FAIL | **不回滚，保持 PENDING，由补偿重投** |
 | 消息内容 | requestId | attempt |
-| 消费者幂等 | 按 requestId 查单 | 状态 + attempt + DB active 唯一键 |
+| 消费者幂等 | 按 requestId 查单 | state attempt + processed attempt Set + DB active 唯一键 |
+| 并发控制 | 无锁，DB 仲裁 | 用户级 Redis 锁（优化）+ DB 条件更新/唯一键兜底 |
 | 取消后重抢 | DB `uk_aid_sku_user` 永久唯一，实际无法重抢 | `active_user_key` 仅对进行中/已支付订单唯一，可重抢 |
 | 结果查询 | `requestId` | `activityId + skuId + userId` |
 
@@ -36,6 +39,8 @@
 | `seckill:stock:{aid:skuId}` | String | 剩余库存 |
 | `seckill:state:{aid:skuId}` | Hash | field=`userId`，value=状态 |
 | `seckill:pending:{aid:skuId}` | ZSet | member=`userId:attempt`，score=时间戳 |
+| `seckill:processed:{aid:skuId}` | Set | 已进入终态的 attempt，去重优化 |
+| `seckill:lock:{aid:skuId}:{userId}` | String | 消费者用户级锁，SET NX PX |
 | `seckill:activity:{aid}` | Hash | 活动快照，含 start/end/release_quota |
 | `seckill:token:{aid:skuId}:{userId}` | String | 动态令牌，TTL 60s |
 
@@ -103,19 +108,41 @@ CANCELLED:attempt:orderNo
 ## 5. 消费者
 
 ```
-1. 读 state
+0. 预检 processed Set；命中则清理 pending，ack
+1. 预检 state：
    - SUCCESS/CANCELLED/FAILED → 清理 pending，ack
    - PENDING 且 attempt 不匹配 → 旧消息，清理 pending，ack
-   - PENDING 且 attempt 匹配 → 继续
-2. 查 DB active 订单（status in 0,1）
+2. 按 (aid, skuId, userId) 获取 Redis 分布式锁；拿不到锁抛异常交给 MQ 重试
+3. 锁内 DCL：重新检查 processed Set 和 state/attempt
+4. 查 DB active 订单（status in 0,1）
    - 已存在 → CAS 置 SUCCESS，清理 pending，ack
-3. 本地事务：DB 条件扣减 + 建单（attempt_id）+ 流水
-4. CAS 置 SUCCESS，清理 pending
-5. 确定失败（SKU/活动配置丢失、DB 库存漂移）→ CAS 置 FAILED + 回补 Redis
-6. 其他异常抛出，MQ 重试
+5. 本地事务：DB 条件扣减 + 建单（attempt_id）+ 流水
+6. CAS 置 SUCCESS + SADD(attempt) + 清理 pending
+7. 失败分类：
+   - StockInconsistent / DuplicateKey：先回查 active 订单
+       - 有订单（输掉并发仲裁）→ 按 SUCCESS 处理
+       - 无订单（真实漂移）→ FAILED + 回补 + 告警
+   - PermanentMessageException → FAILED + 回补
+   - 瞬时异常 → 抛出，MQ 重试，不改 state
 ```
 
-并发重复消息：多个消费者可同时进入 DB 事务，DB 行锁 + `uk_attempt_id` + `active_user_key` + 本地事务保证只有一个成功，失败方回滚后重试命中已有订单。
+### 5.1 锁的定位
+
+- 锁按 `(aid, skuId, userId)`，只用于减少重复消息带来的并发 DB 事务；
+- 锁租约默认 5s，等待默认 200ms；拿不到锁抛 `SeckillLockBusyException`，由 MQ 重试；
+- 锁失效/过期时，DB 条件更新 + `active_user_key` + attempt CAS 仍然是最终保证；
+- 锁不覆盖 pre-MQ 的 Failed/Cancelled → Pending，跨代际仍由 state attempt + processed Set 兜底。
+
+### 5.2 两个重复消息只有一个库存时的处理
+
+库存剩 1，两个同 attempt 消息并发进入 DB：
+
+- C1 的条件更新成功，建单并提交；
+- C2 的条件更新等待后返回 0 行，抛 `StockInconsistentException`；
+- C2 在锁内回查 active 订单，发现 C1 的订单 → `markSuccess`，不是 `markFailed`；
+- 最终 state=SUCCESS，订单 1 笔，Redis 库存不变。
+
+如果 C2 的错误是唯一键冲突，同样回查 active 订单，按成功处理。
 
 ---
 
@@ -191,12 +218,20 @@ seckill:
     auto-rollback-enabled: false
   state:
     retention-hours: 72
+    processed-set-ttl-hours: 168
+  lock:
+    enabled: true
+    lease-millis: 5000
+    wait-millis: 200
+    retry-interval-millis: 20
   cancel:
     release-quota: true
 ```
 
 - `auto-rollback-enabled=false`：pending 超阈值仅告警，人工处置；
-- `state.retention-hours` 必须大于 MQ 消息保留时间。
+- `state.retention-hours` 必须大于 MQ 消息保留时间；
+- `processed-set-ttl-hours` 应覆盖 MQ/DLQ 迟到消息；
+- `lock.enabled=false` 可回退为无锁模式，DB 兜底仍然有效。
 
 ---
 
@@ -204,8 +239,8 @@ seckill:
 
 ### 10.1 单测与构建
 
-- `mvn clean package`：**31 个单元测试全部通过**；
-- 覆盖状态解析、状态机下单、令牌、并发/幂等、关单、取消重抢分支。
+- `mvn test`：**35 个单元测试全部通过**；
+- 覆盖状态解析、状态机下单、令牌、并发/幂等、关单、取消重抢、processed Set 命中、锁忙重试、库存冲突/唯一键冲突转 Success 分支。
 
 ### 10.2 功能演练
 
@@ -219,6 +254,7 @@ seckill:
 | Broker 停机 | 接口 200/PENDING；DB 0 订单；Redis 库存 4；state PENDING；pending=1 |
 | Broker 恢复 + 补偿 | 补偿重投后 SUCCESS；DB 库存 4/sold 1 |
 | 取消后重抢 | 取消后 state CANCELLED、库存回 5；重抢生成新 attempt/新订单，active 库存 4/sold 1 |
+| 用户级锁 + processed Set | state=`SUCCESS:attempt:orderNo`；processed Set 命中该 attempt（TTL≈168h）；锁已释放；pending=0；订单 1 笔；消费者无 ERROR |
 
 ### 10.3 Lua 基准（状态机版本）
 
@@ -246,6 +282,9 @@ seckill:
 |---|---|---|
 | 状态 TTL 小于 MQ 保留期 | 状态过期后旧消息可能二次扣减 | 确保 retention > MQ 保留时间；监控 |
 | Redis 丢失/过期 | state 缺失，消费者回源 DB；库存可能漂移 | 对账修复；状态 TTL 冗余 |
+| processed Set 丢失/过期 | 去重优化失效，但 state attempt 仍能挡住旧消息 | Set TTL 覆盖消息生命周期；监控 Set 大小 |
+| 锁租约过期/Redis 切换 | 两个消费者可能同时进入 DB | DB 条件更新 + active 唯一键 + 失败回查是最终兜底 |
+| 锁竞争 | 同一用户+SKU 的消息串行化，拿不到锁走 MQ 重试 | 监控 lock busy 次数；必要时调整 wait/lease |
 | PROCESSING 状态缺失 | 方案 A 不引入 claim，依赖“发送不回滚”避免生产者/消费者竞争 | 若后续允许发送失败立即回滚，需补 claim/CAS 协议 |
 | Broker 长时间不可用 | pending 持续累积，用户长时间 PENDING | 监控、告警、容量与人工兜底 |
 | DB 生成列迁移 | 历史数据若存在重复 active 订单会失败 | 上线前预检 |
