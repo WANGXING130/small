@@ -1,8 +1,9 @@
 package com.mall.seckill.core.service;
 
 import com.mall.seckill.core.entity.ExpiredOrder;
+import com.mall.seckill.core.redis.RedisDistributedLock;
+import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.redis.SeckillLuaExecutor;
-import com.mall.seckill.core.redis.SeckillStateStore;
 import com.mall.seckill.core.repository.SeckillOrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,7 +16,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -33,13 +36,15 @@ class SeckillCancelServiceTest {
     @Mock
     private SeckillLuaExecutor luaExecutor;
     @Mock
-    private SeckillStateStore stateStore;
+    private RedisDistributedLock lock;
 
     private SeckillCancelService service;
 
     @BeforeEach
     void setUp() {
-        service = new SeckillCancelService(orderRepository, cancelTxService, luaExecutor, stateStore);
+        service = new SeckillCancelService(orderRepository, cancelTxService, luaExecutor,
+                new SeckillKeyBuilder(), lock);
+        lenient().when(lock.tryLock(anyString(), anyString())).thenReturn(true);
     }
 
     @Test
@@ -52,29 +57,28 @@ class SeckillCancelServiceTest {
 
         assertThat(cancelled).isEqualTo(1);
         verify(luaExecutor).markCancelled(1001L, 2001L, 9L, "att-1", "S-1");
-        verify(stateStore).zremPending(1001L, 2001L, 9L, "att-1");
+        verify(lock).unlock(anyString(), anyString());
     }
 
     @Test
-    void shouldSkipRedisWhenCasFailed() {
+    void shouldSkipWhenCasFailed() {
         when(orderRepository.findExpired(any(LocalDateTime.class), eq(200))).thenReturn(List.of(ORDER));
         when(cancelTxService.cancel(ORDER)).thenReturn(false);
 
         int cancelled = service.cancelExpired(200);
 
         assertThat(cancelled).isZero();
-        verifyNoInteractions(luaExecutor, stateStore);
+        verifyNoInteractions(luaExecutor);
     }
 
     @Test
-    void shouldStillClearPendingWhenStateTransitionFails() {
+    void shouldSkipWhenLockBusy() {
         when(orderRepository.findExpired(any(LocalDateTime.class), eq(200))).thenReturn(List.of(ORDER));
-        when(cancelTxService.cancel(ORDER)).thenReturn(true);
-        when(luaExecutor.markCancelled(1001L, 2001L, 9L, "att-1", "S-1")).thenReturn(false);
+        when(lock.tryLock(anyString(), anyString())).thenReturn(false);
 
         int cancelled = service.cancelExpired(200);
 
-        assertThat(cancelled).isEqualTo(1);
-        verify(stateStore).zremPending(1001L, 2001L, 9L, "att-1");
+        assertThat(cancelled).isZero();
+        verifyNoInteractions(cancelTxService, luaExecutor);
     }
 }

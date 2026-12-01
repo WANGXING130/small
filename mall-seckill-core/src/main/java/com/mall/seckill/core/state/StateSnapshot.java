@@ -1,29 +1,29 @@
 package com.mall.seckill.core.state;
 
 /**
- * Redis 状态值：
- * PENDING:attempt
- * SUCCESS:attempt:orderNo
- * FAILED:attempt
- * CANCELLED:attempt:orderNo
+ * Redis 状态值（DCL 版）：
+ * PENDING
+ * SUCCESS:orderNo
+ * FAILED
+ * CANCELLED:orderNo
+ *
+ * attempt 不写入 state，由 processed Set 承担去重。
  */
-public record StateSnapshot(SeckillStateStatus status, String attempt, String orderNo) {
+public record StateSnapshot(SeckillStateStatus status, String orderNo) {
 
     public static StateSnapshot parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        String[] parts = raw.split(":", 3);
-        if (parts.length < 2) {
-            throw new IllegalStateException("invalid seckill state: " + raw);
-        }
-        return switch (parts[0]) {
-            case "PENDING" -> new StateSnapshot(SeckillStateStatus.PENDING, parts[1], null);
-            case "FAILED" -> new StateSnapshot(SeckillStateStatus.FAILED, parts[1], null);
-            case "SUCCESS" -> new StateSnapshot(SeckillStateStatus.SUCCESS, parts[1],
-                    parts.length > 2 ? parts[2] : null);
-            case "CANCELLED" -> new StateSnapshot(SeckillStateStatus.CANCELLED, parts[1],
-                    parts.length > 2 ? parts[2] : null);
+        int idx = raw.indexOf(':');
+        String head = idx < 0 ? raw : raw.substring(0, idx);
+        String tail = idx < 0 ? null : raw.substring(idx + 1);
+        return switch (head) {
+            // 预占 Lua 对新 Pending 会返回 PENDING:attempt，state 本身只存 PENDING
+            case "PENDING" -> new StateSnapshot(SeckillStateStatus.PENDING, null);
+            case "SUCCESS" -> new StateSnapshot(SeckillStateStatus.SUCCESS, tail);
+            case "FAILED" -> new StateSnapshot(SeckillStateStatus.FAILED, null);
+            case "CANCELLED" -> new StateSnapshot(SeckillStateStatus.CANCELLED, tail);
             default -> throw new IllegalStateException("unknown seckill state: " + raw);
         };
     }

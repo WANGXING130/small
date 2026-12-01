@@ -42,6 +42,10 @@ function expectOk(result, step) {
 }
 
 async function main() {
+  expectOk(await request('/api/v1/admin/inventory/stocks', {
+    method: 'POST',
+    body: { skuId, name: `TEST-${skuId}`, price: 19.9, stock: 1000 },
+  }), 'seed inventory');
   const now = new Date();
   const activity = expectOk(await request('/api/v1/admin/seckill/activities', {
     method: 'POST',
@@ -78,8 +82,8 @@ async function main() {
   }
 
   console.log(`\nBROKER OUTAGE TEST PASSED (activityId=${activityId}, skuId=${skuId}, userId=${userId})`);
-  console.log('expected DB: 0 orders; Redis stock = initial - 1; state = PENDING; pending ZSet = 1');
-  console.log(`after broker recovery, verify: node scripts/wait-result.mjs ${activityId} ${skuId} ${userId}`);
+  console.log('expected DB: 0 orders; Redis stock = initial - 1; state = PENDING');
+  console.log('DCL 版不重试、不补偿；消息丢失时状态会保持 PENDING，需人工/对账处理。');
 }
 
 main().catch((error) => {

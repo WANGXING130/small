@@ -2,12 +2,14 @@ package com.mall.seckill.core.properties;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+/**
+ * DCL 简化版配置：无 pending 补偿、无自动回滚、无锁等待。
+ */
 @ConfigurationProperties(prefix = "seckill")
 public class SeckillProperties {
 
     private Mq mq = new Mq();
     private Order order = new Order();
-    private Pending pending = new Pending();
     private Token token = new Token();
     private Job job = new Job();
     private Cancel cancel = new Cancel();
@@ -28,14 +30,6 @@ public class SeckillProperties {
 
     public void setOrder(Order order) {
         this.order = order;
-    }
-
-    public Pending getPending() {
-        return pending;
-    }
-
-    public void setPending(Pending pending) {
-        this.pending = pending;
     }
 
     public Token getToken() {
@@ -147,49 +141,6 @@ public class SeckillProperties {
         }
     }
 
-    public static class Pending {
-        private int staleSeconds = 120;
-        private int rollbackSeconds = 600;
-        private int scanBatch = 200;
-        /**
-         * 默认关闭基于时间的自动回滚：消费者长时间不可用时，消息可能仍在队列中，
-         * 先回滚后消费会造成 DB 已建单但 Redis 库存已恢复的漂移。确认死信/人工核查后再回滚。
-         */
-        private boolean autoRollbackEnabled = false;
-
-        public int getStaleSeconds() {
-            return staleSeconds;
-        }
-
-        public void setStaleSeconds(int staleSeconds) {
-            this.staleSeconds = staleSeconds;
-        }
-
-        public int getRollbackSeconds() {
-            return rollbackSeconds;
-        }
-
-        public void setRollbackSeconds(int rollbackSeconds) {
-            this.rollbackSeconds = rollbackSeconds;
-        }
-
-        public int getScanBatch() {
-            return scanBatch;
-        }
-
-        public void setScanBatch(int scanBatch) {
-            this.scanBatch = scanBatch;
-        }
-
-        public boolean isAutoRollbackEnabled() {
-            return autoRollbackEnabled;
-        }
-
-        public void setAutoRollbackEnabled(boolean autoRollbackEnabled) {
-            this.autoRollbackEnabled = autoRollbackEnabled;
-        }
-    }
-
     public static class Token {
         private String secret = "dev-secret-change-me";
         private int ttlSeconds = 60;
@@ -213,8 +164,12 @@ public class SeckillProperties {
 
     public static class Job {
         private long closeIntervalMs = 30000;
-        private long compensationIntervalMs = 60000;
         private int closeBatch = 200;
+        private long normalCloseIntervalMs = 30000;
+        private int normalCloseBatch = 200;
+        private long recycleIntervalMs = 60000;
+        private int recycleBatch = 50;
+        private int recycleGraceSeconds = 1800;
 
         public long getCloseIntervalMs() {
             return closeIntervalMs;
@@ -224,20 +179,52 @@ public class SeckillProperties {
             this.closeIntervalMs = closeIntervalMs;
         }
 
-        public long getCompensationIntervalMs() {
-            return compensationIntervalMs;
-        }
-
-        public void setCompensationIntervalMs(long compensationIntervalMs) {
-            this.compensationIntervalMs = compensationIntervalMs;
-        }
-
         public int getCloseBatch() {
             return closeBatch;
         }
 
         public void setCloseBatch(int closeBatch) {
             this.closeBatch = closeBatch;
+        }
+
+        public long getNormalCloseIntervalMs() {
+            return normalCloseIntervalMs;
+        }
+
+        public void setNormalCloseIntervalMs(long normalCloseIntervalMs) {
+            this.normalCloseIntervalMs = normalCloseIntervalMs;
+        }
+
+        public int getNormalCloseBatch() {
+            return normalCloseBatch;
+        }
+
+        public void setNormalCloseBatch(int normalCloseBatch) {
+            this.normalCloseBatch = normalCloseBatch;
+        }
+
+        public long getRecycleIntervalMs() {
+            return recycleIntervalMs;
+        }
+
+        public void setRecycleIntervalMs(long recycleIntervalMs) {
+            this.recycleIntervalMs = recycleIntervalMs;
+        }
+
+        public int getRecycleBatch() {
+            return recycleBatch;
+        }
+
+        public void setRecycleBatch(int recycleBatch) {
+            this.recycleBatch = recycleBatch;
+        }
+
+        public int getRecycleGraceSeconds() {
+            return recycleGraceSeconds;
+        }
+
+        public void setRecycleGraceSeconds(int recycleGraceSeconds) {
+            this.recycleGraceSeconds = recycleGraceSeconds;
         }
     }
 
@@ -255,15 +242,9 @@ public class SeckillProperties {
 
     public static class State {
         /**
-         * 状态 Hash 的 TTL = 活动结束 + 该小时数，必须大于 MQ 消息保留时间，避免状态过期后旧消息二次消费。
+         * state Hash / processed Set 的基础保留时间。
          */
         private int retentionHours = 72;
-
-        /**
-         * processed attempt Set 的 TTL。Set 只是去重优化，但为了覆盖 MQ/DLQ 的迟到消息，
-         * 应不小于消息最大生命周期。
-         */
-        private int processedSetTtlHours = 168;
 
         public int getRetentionHours() {
             return retentionHours;
@@ -272,21 +253,11 @@ public class SeckillProperties {
         public void setRetentionHours(int retentionHours) {
             this.retentionHours = retentionHours;
         }
-
-        public int getProcessedSetTtlHours() {
-            return processedSetTtlHours;
-        }
-
-        public void setProcessedSetTtlHours(int processedSetTtlHours) {
-            this.processedSetTtlHours = processedSetTtlHours;
-        }
     }
 
     public static class Lock {
         private boolean enabled = true;
-        private long leaseMillis = 5000;
-        private long waitMillis = 200;
-        private long retryIntervalMillis = 20;
+        private long leaseMillis = 30000;
 
         public boolean isEnabled() {
             return enabled;
@@ -302,22 +273,6 @@ public class SeckillProperties {
 
         public void setLeaseMillis(long leaseMillis) {
             this.leaseMillis = leaseMillis;
-        }
-
-        public long getWaitMillis() {
-            return waitMillis;
-        }
-
-        public void setWaitMillis(long waitMillis) {
-            this.waitMillis = waitMillis;
-        }
-
-        public long getRetryIntervalMillis() {
-            return retryIntervalMillis;
-        }
-
-        public void setRetryIntervalMillis(long retryIntervalMillis) {
-            this.retryIntervalMillis = retryIntervalMillis;
         }
     }
 }

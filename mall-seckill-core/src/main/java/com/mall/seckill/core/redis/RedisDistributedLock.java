@@ -11,11 +11,8 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * 轻量 Redis 分布式锁：
- * - key 粒度由调用方控制（当前为 aid + skuId + userId）；
- * - SET NX PX 加锁；
- * - Lua 校验 token 后删除，避免误释放；
- * - 只作为减少重复 DB 事务的优化，DB 条件更新与唯一键仍是最终正确性保证。
+ * DCL 版轻量锁：单次 SET NX PX，不等待、不续期。
+ * 拿不到锁由调用方直接放弃本次重复消息。
  */
 @Component
 public class RedisDistributedLock {
@@ -39,29 +36,10 @@ public class RedisDistributedLock {
         if (!properties.getLock().isEnabled()) {
             return true;
         }
-        long waitMillis = Math.max(0, properties.getLock().getWaitMillis());
         long leaseMillis = Math.max(100, properties.getLock().getLeaseMillis());
-        long retryInterval = Math.max(1, properties.getLock().getRetryIntervalMillis());
-        long deadline = System.currentTimeMillis() + waitMillis;
-
-        do {
-            Boolean acquired = redis.opsForValue()
-                    .setIfAbsent(key, token, Duration.ofMillis(leaseMillis));
-            if (Boolean.TRUE.equals(acquired)) {
-                return true;
-            }
-            if (System.currentTimeMillis() >= deadline) {
-                break;
-            }
-            try {
-                Thread.sleep(retryInterval);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        } while (System.currentTimeMillis() < deadline);
-
-        return false;
+        Boolean acquired = redis.opsForValue()
+                .setIfAbsent(key, token, Duration.ofMillis(leaseMillis));
+        return Boolean.TRUE.equals(acquired);
     }
 
     public void unlock(String key, String token) {

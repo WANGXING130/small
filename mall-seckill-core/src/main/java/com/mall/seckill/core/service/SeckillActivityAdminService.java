@@ -8,6 +8,7 @@ import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
+import com.mall.trade.service.InventoryStockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,15 +25,18 @@ public class SeckillActivityAdminService {
     private final SeckillSkuRepository skuRepository;
     private final SeckillStockRepository stockRepository;
     private final SeckillProperties properties;
+    private final InventoryStockService inventoryStockService;
 
     public SeckillActivityAdminService(SeckillActivityRepository activityRepository,
                                        SeckillSkuRepository skuRepository,
                                        SeckillStockRepository stockRepository,
-                                       SeckillProperties properties) {
+                                       SeckillProperties properties,
+                                       InventoryStockService inventoryStockService) {
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
         this.stockRepository = stockRepository;
         this.properties = properties;
+        this.inventoryStockService = inventoryStockService;
     }
 
     @Transactional
@@ -62,6 +66,8 @@ public class SeckillActivityAdminService {
             if (item.price() == null || item.price().signum() <= 0 || item.stock() == null || item.stock() <= 0) {
                 throw new BizException(ErrorCode.PARAM_ERROR, "SKU 价格或库存非法: " + item.skuId());
             }
+            // 从普通库存划拨到秒杀库存；库存不足会抛 STOCK_NOT_ENOUGH，事务整体回滚
+            inventoryStockService.reserveForSeckill(activityId, item.skuId(), item.stock());
             skuRepository.insert(activityId, item.skuId(), item.price(), item.stock());
             stockRepository.insert(activityId, item.skuId(), item.stock());
         }

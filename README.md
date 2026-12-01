@@ -1,8 +1,6 @@
-# 微服务秒杀商城（方案 A：无 requestId 状态机）
+# 微服务秒杀商城（DCL 简化版）
 
-按《秒杀商城系统设计文档》与《方案 A 实施说明》落地的可运行切片：
-
-**活动创建 → 库存预热 → 动态令牌 → Redis 状态机预扣 → MQ 异步建单 → 结果查询 → 超时关单/回补 → pending 补偿 → 取消重抢**。
+当前实现采用 **msgIdSet + 用户锁 + DCL + DB 约束**，刻意砍掉 pending 补偿、MQ 重试、自动回滚和 attempt-in-state。
 
 技术基线：JDK 17、Spring Boot 3.3.5、MySQL 8、Redis 7、RocketMQ 5.3.1。
 
@@ -12,35 +10,24 @@
 seckill-mall
 ├── mall-common              统一响应、错误码、业务异常
 ├── mall-seckill-api         对外 DTO、枚举
-├── mall-seckill-core        状态机、Lua、消息端口、仓储、消费者/Job 逻辑
-├── mall-seckill-service     REST 服务（下单、令牌、结果查询、管理端、本地演示/调试）
-├── mall-seckill-consumer    RocketMQ 消费者（异步建单）
-├── mall-job                 超时关单 + pending 补偿
-├── deploy/rocketmq          本地 broker 配置
-├── deploy/redis-cluster     本地 Redis Cluster 编排脚本
+├── mall-seckill-core        DCL 状态机、Lua、锁、仓储、消费者；普通下单/库存 slice（com.mall.trade）
+├── mall-seckill-service     REST 服务（下单、令牌、结果查询、管理端、本地演示）
+├── mall-seckill-consumer    RocketMQ 消费者（异常也 ACK，不重试）
+├── mall-job                 超时关单
+├── deploy/                  RocketMQ 配置
 ├── scripts                  冒烟、压测、演练脚本
-└── docs                     设计文档、方案 A 说明、P0-04 报告
+└── docs                     设计、DCL 说明、历史方案
 ```
 
 ## 2. 快速启动
 
-### 2.1 启动中间件
-
 ```bash
 docker compose up -d --wait mysql redis rocketmq-namesrv rocketmq-broker
-docker compose ps
-```
-
-> 本机 3306 若已被占用（例如本地 MySQL 服务），Docker MySQL 映射到 **3307**，应用默认连接 `localhost:3307`。
-
-### 2.2 构建与测试
-
-```bash
 mvn clean package
 npm install --prefix scripts --no-audit --no-fund
 ```
 
-### 2.3 启动应用（三个终端）
+三个终端：
 
 ```bash
 java -jar mall-seckill-service/target/mall-seckill-service-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
@@ -48,178 +35,145 @@ java -jar mall-seckill-consumer/target/mall-seckill-consumer-1.0.0-SNAPSHOT.jar
 java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 ```
 
-> `local` profile 才会启用 `demo-setup` 与 `debug/replay` 接口；生产禁止激活 local。
+> 本机 3306 被占用时 Docker MySQL 映射到 **3307**，应用默认连接 3307。
 
-### 2.4 演示
-
-```bash
-node scripts/smoke-test.mjs
-```
-
-脚本会：创建/预热活动 → 获取令牌 → 下单 → 轮询结果 → 重复请求校验。
-
-手工步骤：
-
-```bash
-# 1. 创建并预热活动（库存 100，SKU 2001）
-curl -s -X POST http://localhost:8080/api/v1/admin/seckill/demo-setup
-
-# 2. 获取令牌
-curl -s -X POST http://localhost:8080/api/v1/seckill/token \
-  -H 'Content-Type: application/json' -H 'X-User-Id: 1' \
-  -d '{"activityId":1,"skuId":2001}'
-
-# 3. 下单（无需 requestId）
-curl -s -X POST http://localhost:8080/api/v1/seckill/orders \
-  -H 'Content-Type: application/json' -H 'X-User-Id: 1' \
-  -d '{"activityId":1,"skuId":2001,"quantity":1,"token":"<上一步 token>"}'
-
-# 4. 查询结果（按活动 + SKU + 用户）
-curl -s "http://localhost:8080/api/v1/seckill/orders/result?activityId=1&skuId=2001" \
-  -H 'X-User-Id: 1'
-```
-
-预期：
-
-- 下单返回 `PENDING`（或已处理时为 `SUCCESS`）；
-- 同一用户重复请求返回同一状态/订单号，不重复扣减、不重复建单；
-- 15 分钟后未支付，job 关单，库存回补，状态变为 `CANCELLED`；
-- 取消后（`release_quota=true`）用户可重抢，生成新 attempt / 新订单。
-
-### 2.5 无 RocketMQ 快速体验
-
-```bash
-java -jar mall-seckill-service/target/mall-seckill-service-1.0.0-SNAPSHOT.jar \
-  --spring.profiles.active=local --seckill.mq.enabled=false
-```
-
-此时只启动 service 即可；本地发布器同步调用消费者逻辑，仅用于开发验证。
-
-## 3. 方案 A 核心模型
+## 3. DCL 模型
 
 | 项 | 实现 |
 |---|---|
 | 幂等键 | `(activityId, skuId, userId)` |
-| attempt | 服务端 UUID，每次真正进入 PENDING 时生成 |
-| Redis 状态 | `seckill:state:{aid:skuId}` Hash，field=userId |
-| 状态值 | `PENDING:attempt` / `SUCCESS:attempt:orderNo` / `FAILED:attempt` / `CANCELLED:attempt:orderNo` |
-| pending | `seckill:pending:{aid:skuId}` ZSet，member=`userId:attempt` |
-| processed | `seckill:processed:{aid:skuId}` Set，记录终态 attempt，去重优化 |
-| 用户级锁 | `seckill:lock:{aid:skuId}:{userId}`，SET NX PX，按用户+SKU 串行消费者 |
-| 发送异常 | **不回滚**，保持 PENDING，由补偿任务重投 |
-| 结果查询 | `activityId + skuId + userId` |
-| 取消后重抢 | `active_user_key` 生成列仅对进行中/已支付订单唯一 |
+| attempt | 服务端 UUID，只用于消息/processed Set |
+| state | `PENDING` / `SUCCESS:orderNo` / `FAILED` / `CANCELLED:orderNo` |
+| processed | `seckill:processed:{aid:skuId}` Set，member=attempt |
+| 用户锁 | `seckill:lock:{userId}:{aid}:{skuId}`，SET NX PX，无等待/续期 |
+| 消费者 | 锁 + DCL + DB 事务 |
+| 失败 | 先查 active 订单：有单 Success，无单 Failed |
+| 发送失败 | 保持 PENDING，不回滚、不重发 |
+| MQ 异常 | 记录日志后 ACK，不重试 |
+| 补偿 | 无 pending 补偿、无自动回滚 |
+| 关单 | 与消费者共用用户+SKU 锁 |
 
-详细状态机与 Lua 见 `docs/方案A-实施说明.md`。
+详细流程见 `docs/DCL版-实施说明.md`。
 
-## 4. 本地验证结果（2026-11-26）
+### 3.1 普通下单与库存划拨
 
-### 4.1 构建与测试
+普通商品、普通库存、普通订单暂以模块化单体切片落在同一服务/数据库：
 
-| 验证项 | 结果 |
-|---|---|
-| `mvn clean package` | 35 个单元测试全部通过 |
-| 冒烟 | PENDING → SUCCESS；重复请求返回同一 SUCCESS/orderNo |
-| 超卖专项（100 用户抢 10 库存） | accepted=10，soldOut=90；10 笔成功订单；库存 0/10 |
-| 同用户并发（20 个相同请求） | 全部返回状态；仅 1 笔订单；重复请求同一 orderNo |
-| MQ 重复消费（重放 5 次） | 订单数 1；状态 SUCCESS；pending 0 |
-| 用户级锁 / processed Set | state 含 attempt；processed Set 命中；锁已释放；pending=0；无消费者 ERROR |
-| 消费者停机恢复 | 停机期间 PENDING；重启后 SUCCESS；订单数 1 |
-| Broker 停机 | 200/PENDING，不回滚；DB 0 订单；Redis 库存 4；pending=1 |
-| Broker 恢复 + 补偿 | 补偿重投后 SUCCESS；DB 库存 4/sold 1 |
-| 取消后重抢 | 取消后状态 CANCELLED、库存回 5；重抢生成新订单，active 库存 4/sold 1 |
-| Lua 单机基准 | 33,003 QPS，P99 5.688ms |
-| Lua Cluster 单热点槽 | 27,090 QPS，P99 6.281ms（EVAL，保守） |
-| Cluster 同槽 | 3 主 3 从；三键同槽（slot 220）；跨 tag `CROSSSLOT` |
+- `POST /api/v1/admin/inventory/stocks`：种子 SKU 与普通库存；
+- `POST /api/v1/orders`：本地事务 + 条件扣减 + `clientRequestId` 幂等；
+- `GET /api/v1/orders/{orderNo}`、`POST /cancel`、`POST /pay`（mock）；
+- 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；
+- 普通下单和秒杀共享商品主数据，但库存通过划拨隔离。
 
-### 4.2 专项脚本
+详细见 `docs/普通下单与库存划拨-实施说明.md`。
+
+## 4. 演示
 
 ```bash
 node scripts/smoke-test.mjs
-node scripts/oversell-test.mjs http://localhost:8080 10 100
-node scripts/same-user-test.mjs http://localhost:8080
-node scripts/mq-duplicate-test.mjs
-node scripts/rebuy-test.mjs <activityId> <skuId> <userId>
-
-# 消费者停机演练
-node scripts/consumer-outage-prepare.mjs
-node scripts/wait-result.mjs <activityId> <skuId> <userId>
-
-# Broker 停机演练
-docker compose stop rocketmq-broker
-node scripts/broker-outage-test.mjs
-docker compose start rocketmq-broker
 ```
 
-### 4.3 P0-04 技术验证
+本地验证（2026-12-01）：**42 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；state=`SUCCESS:orderNo`，processed Set 命中，锁释放，无 pending key，消费者无 ERROR。
+
+手工：
 
 ```bash
-docker compose --profile cluster up -d --wait redis-cluster
-node scripts/cluster-validation.mjs
-node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --ops 100000
-node scripts/lua-benchmark.mjs --cluster --concurrency 50 --ops 50000
+curl -s -X POST http://localhost:8080/api/v1/admin/seckill/demo-setup
+curl -s -X POST http://localhost:8080/api/v1/seckill/token \
+  -H 'Content-Type: application/json' -H 'X-User-Id: 1' \
+  -d '{"activityId":1,"skuId":2001}'
+curl -s -X POST http://localhost:8080/api/v1/seckill/orders \
+  -H 'Content-Type: application/json' -H 'X-User-Id: 1' \
+  -d '{"activityId":1,"skuId":2001,"quantity":1,"token":"<token>"}'
+curl -s "http://localhost:8080/api/v1/seckill/orders/result?activityId=1&skuId=2001" \
+  -H 'X-User-Id: 1'
 ```
 
-报告见 `docs/P0-04-技术验证报告.md`（含方案 A 回归附录），演练手册见 `docs/P0-04-MQ可靠性演练手册.md`。
+## 5. 专项脚本
 
-## 5. 接口
+```bash
+node scripts/oversell-test.mjs http://localhost:8080 10 100
+node scripts/same-user-test.mjs http://localhost:8080
+node scripts/rebuy-test.mjs <activityId> <skuId> <userId>
+node scripts/normal-order-test.mjs
+# 需要 job 使用短回收周期/grace=0，见脚本注释
+node scripts/recycle-test.mjs
+
+node scripts/cluster-validation.mjs
+node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --ops 100000
+```
+
+## 6. 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/v1/seckill/token` | 获取动态令牌，Header `X-User-Id` |
+| POST | `/api/v1/seckill/token` | 令牌，Header `X-User-Id` |
 | POST | `/api/v1/seckill/orders` | 下单，Header `X-User-Id` |
-| GET | `/api/v1/seckill/orders/result` | 查询结果，参数 `activityId`、`skuId`，Header `X-User-Id` |
-| POST | `/api/v1/admin/seckill/activities` | 创建活动（骨架阶段无鉴权） |
-| POST | `/api/v1/admin/seckill/activities/{id}/preheat` | 手动预热 |
-| POST | `/api/v1/admin/seckill/demo-setup` | 本地演示初始化（仅 local） |
-| POST | `/api/v1/admin/seckill/debug/replay` | 按状态重放消息（仅 local，演练用） |
+| GET | `/api/v1/seckill/orders/result` | 结果，参数 `activityId`、`skuId` |
+| POST | `/api/v1/admin/seckill/activities` | 创建活动 |
+| POST | `/api/v1/admin/seckill/activities/{id}/preheat` | 预热 |
+| POST | `/api/v1/admin/seckill/demo-setup` | 本地演示（仅 local） |
+| POST | `/api/v1/orders` | 普通下单，Header `X-User-Id`，body 含 `clientRequestId` |
+| GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |
+| POST | `/api/v1/orders/{orderNo}/cancel` | 取消普通订单并回补库存 |
+| POST | `/api/v1/orders/{orderNo}/pay` | mock 支付 |
+| POST | `/api/v1/admin/inventory/stocks` | 种子 SKU/普通库存 |
+| GET | `/api/v1/admin/inventory/stocks/{skuId}` | 查询普通库存 |
 
-## 6. 关键配置
+## 7. 配置
 
 ```yaml
 seckill:
   mq:
     enabled: true
-    consumer-enabled: true
   order:
     pay-timeout-seconds: 900
-  pending:
-    stale-seconds: 120
-    rollback-seconds: 600
-    auto-rollback-enabled: false   # 超阈值仅告警，人工处置
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
   state:
-    retention-hours: 72            # 必须大于 MQ 消息保留时间
-    processed-set-ttl-hours: 168   # processed attempt Set TTL
+    retention-hours: 72
   lock:
     enabled: true
-    lease-millis: 5000
-    wait-millis: 200
-    retry-interval-millis: 20
+    lease-millis: 30000
+  job:
+    close-interval-ms: 30000
+    close-batch: 200
+    normal-close-interval-ms: 30000
+    normal-close-batch: 200
+    recycle-interval-ms: 60000
+    recycle-batch: 50
+    recycle-grace-seconds: 1800
   cancel:
     release-quota: true
 ```
 
-## 7. 当前骨架的边界
+## 8. 已知边界（按业务取舍）
 
-- **普通下单链路**尚未接入（本切片聚焦秒杀核心）；
-- **库存划拨**未实现：活动库存直接创建，尚未从普通库存冻结/回收；
-- **支付**未接入：订单停留在待支付，靠关单 Job 演示回补；
-- **网关签名/防重放、限流、黑名单**未实现：当前仅令牌校验，接口直接暴露；
-- **对账 Job**仅实现 pending 补偿，库存/订单全量对账待补；
-- **调度**使用 Spring Scheduling，单实例；生产替换 XXL-Job 并加分布式锁；
-- 管理端接口无 RBAC/审批，`demo-setup`/`debug/replay` 仅 local profile 暴露；
-- 持久层使用 JdbcTemplate 以最小化依赖，正式开发可按团队规范替换 MyBatis-Plus；
-- 消费者失败重试依赖 RocketMQ 默认策略，死信处理与补偿联动待补；
-- 状态 Hash TTL 若小于 MQ 保留时间，迟到消息可能造成二次扣减，生产必须校验配置；
-- 用户级 Redis 锁是减少重复 DB 事务的优化；锁失效时仍由 DB 条件更新、`active_user_key`、attempt CAS 和失败回查兜底。
+- **发送失败/消息丢失**：state 长期 PENDING，库存被占用；无自动补偿，需人工/对账。
+- **MQ 不重试**：瞬时失败、解析失败、DB 抖动都会表现为用户失败或 PENDING。
+- **锁忙**：重复消息直接丢弃；持锁者崩溃时可能丢消息。
+- **锁租约**：DB 事务超过 lease 时可能有第二个消费者进入；DB 条件更新/唯一键兜底。
+- **state 缺失**：直接丢弃消息，不建单。
+- **迁移失败**：只打日志；依赖对账或人工修复。
+- 无 DLQ 消费者；无 pending 补偿；无 auto-rollback。
+- 管理端无鉴权，`demo-setup` 仅 local profile。
+- 真实支付渠道/回调/对账尚未实现，当前为 mock 支付。
+- 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
+- 秒杀库存回收默认在活动结束后 30 分钟执行；回收后迟到订单/退款的库存归属仍需对账修复。
+- 超时关单/回收 Job 为 Spring Scheduling 单实例，生产需 XXL-Job 分片/锁。
 
-## 8. 建议的下一步
+## 9. 下一步
 
-1. 完成 P0-05：CI 流水线、镜像构建、测试环境部署；
-2. 补普通下单链路与库存划拨；
-3. 接入网关签名、限流、WAF 规则；
-4. 补库存/订单对账 Job、死信处理与管理端鉴权；
-5. 生产机型复测并决定是否启用库存分桶（Q-06）。
+1. 支付服务/回调/对账；
+2. 补 DB/state/库存对账修复；
+3. 生产环境评估锁 lease 与 DB 事务 p99；
+4. 网关鉴权/限流/签名、XXL-Job 化、微服务拆分。
+
+## 10. 相关文档
+
+- `docs/DCL版-实施说明.md`（当前秒杀链路）
+- `docs/普通下单与库存划拨-实施说明.md`（当前普通链路）
+- `docs/方案A-实施说明.md`（历史）
+- `docs/秒杀商城系统设计文档.md`
+- `docs/P0-04-技术验证报告.md`

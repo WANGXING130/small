@@ -55,6 +55,10 @@ async function waitResult(activityId, timeoutMs = 30000) {
 }
 
 async function main() {
+  expectOk(await request('/api/v1/admin/inventory/stocks', {
+    method: 'POST',
+    body: { skuId, name: `TEST-${skuId}`, price: 19.9, stock: 1000 },
+  }), 'seed inventory');
   const now = new Date();
   const created = expectOk(await request('/api/v1/admin/seckill/activities', {
     method: 'POST',

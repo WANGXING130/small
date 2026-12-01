@@ -77,4 +77,21 @@ public class SeckillActivityRepository {
                         + "WHERE preheat_status = 2 AND end_time > ? ORDER BY id",
                 MAPPER, Timestamp.valueOf(now.minusDays(1)));
     }
+
+    /**
+     * 已结束且存在普通库存划拨记录、尚未回收的活动。
+     */
+    public List<Long> findRecyclable(LocalDateTime cutoff, int limit) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT a.id FROM seckill_activity a "
+                        + "JOIN stock_allocation sa ON sa.activity_id = a.id AND sa.direction = 1 "
+                        + "WHERE a.end_time <= ? AND a.stock_recycled = 0 AND a.status <> 4 "
+                        + "ORDER BY a.id LIMIT ?",
+                Long.class, Timestamp.valueOf(cutoff), limit);
+    }
+
+    public int markRecycled(long activityId) {
+        return jdbc.update("UPDATE seckill_activity SET stock_recycled = 1, status = 3, "
+                + "recycled_at = NOW(3) WHERE id = ? AND stock_recycled = 0", activityId);
+    }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Redis Cluster 多 key Lua 同槽验证（方案 A）。
+ * DCL 版 Redis Cluster 多 key Lua 同槽验证。
  *
  * 前置：
  *   docker compose --profile cluster up -d --wait redis-cluster
@@ -28,8 +28,7 @@ const activityId = 9101;
 const skuId = 9101;
 const stockKey = `seckill:stock:{${activityId}:${skuId}}`;
 const stateKey = `seckill:state:{${activityId}:${skuId}}`;
-const pendingKey = `seckill:pending:{${activityId}:${skuId}}`;
-const wrongTagKey = `seckill:pending:{${activityId}:${skuId + 1}}`;
+const wrongTagKey = `seckill:state:{${activityId}:${skuId + 1}}`;
 
 const cluster = new Redis.Cluster(seeds, {
   scaleReads: 'master',
@@ -57,42 +56,35 @@ async function main() {
   const slotNode = cluster.nodes('master')[0];
   const stockSlot = await slotNode.call('CLUSTER', 'KEYSLOT', stockKey);
   const stateSlot = await slotNode.call('CLUSTER', 'KEYSLOT', stateKey);
-  const pendingSlot = await slotNode.call('CLUSTER', 'KEYSLOT', pendingKey);
   const wrongSlot = await slotNode.call('CLUSTER', 'KEYSLOT', wrongTagKey);
 
   console.log(`slot stock    : ${stockSlot}`);
   console.log(`slot state    : ${stateSlot}`);
-  console.log(`slot pending  : ${pendingSlot}`);
   console.log(`slot wrong    : ${wrongSlot}`);
-  assert(stockSlot === stateSlot && stateSlot === pendingSlot,
-    'stock/state/pending must share the same slot');
+  assert(stockSlot === stateSlot, 'stock/state must share the same slot');
   assert(stockSlot !== wrongSlot, 'different hash tag should map to a different slot');
 
   await cluster.del(stockKey);
   await cluster.del(stateKey);
-  await cluster.del(pendingKey);
   await cluster.set(stockKey, '10');
 
   const attempt = `cluster-att-${Date.now()}`;
-  const result = await cluster.eval(lua, 3, stockKey, stateKey, pendingKey,
-    '7001', attempt, String(Date.now()), '3600', '1');
+  const result = await cluster.eval(lua, 2, stockKey, stateKey,
+    '7001', attempt, '3600', '1');
   console.log(`deduct result : ${result}`);
-  assert(result === `PENDING:${attempt}`, 'expected PENDING state');
+  assert(result === `PENDING:${attempt}`, 'expected PENDING:attempt');
 
   const remaining = await cluster.get(stockKey);
   const stateValue = await cluster.hget(stateKey, '7001');
-  const pendingCount = await cluster.zcard(pendingKey);
   console.log(`redis stock   : ${remaining}`);
   console.log(`state value   : ${stateValue}`);
-  console.log(`pending count : ${pendingCount}`);
   assert(remaining === '9', 'redis stock should be 9');
-  assert(stateValue === `PENDING:${attempt}`, 'state should be PENDING');
-  assert(pendingCount === 1, 'pending record should exist');
+  assert(stateValue === 'PENDING', 'state should be PENDING');
 
   let crossSlotError = null;
   try {
-    await cluster.eval(lua, 3, stockKey, stateKey, wrongTagKey,
-      '7001', 'cross-slot', String(Date.now()), '3600', '1');
+    await cluster.eval(lua, 2, stockKey, wrongTagKey,
+      '7001', 'cross-slot', '3600', '1');
   } catch (error) {
     crossSlotError = error;
   }
@@ -102,7 +94,6 @@ async function main() {
 
   await cluster.del(stockKey);
   await cluster.del(stateKey);
-  await cluster.del(pendingKey);
   await cluster.del(wrongTagKey);
 
   console.log('\nCLUSTER VALIDATION PASSED');

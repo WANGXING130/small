@@ -9,33 +9,29 @@ class StateSnapshotTest {
 
     @Test
     void shouldParsePending() {
-        StateSnapshot snapshot = StateSnapshot.parse("PENDING:attempt-1");
-        assertThat(snapshot.status()).isEqualTo(SeckillStateStatus.PENDING);
-        assertThat(snapshot.attempt()).isEqualTo("attempt-1");
-        assertThat(snapshot.orderNo()).isNull();
+        assertThat(StateSnapshot.parse("PENDING").status()).isEqualTo(SeckillStateStatus.PENDING);
+        // 预占 Lua 对新 Pending 会带 attempt 返回，但 state 只存 PENDING
+        assertThat(StateSnapshot.parse("PENDING:attempt-1").status()).isEqualTo(SeckillStateStatus.PENDING);
     }
 
     @Test
     void shouldParseSuccess() {
-        StateSnapshot snapshot = StateSnapshot.parse("SUCCESS:attempt-1:order-1");
+        StateSnapshot snapshot = StateSnapshot.parse("SUCCESS:order-1");
         assertThat(snapshot.status()).isEqualTo(SeckillStateStatus.SUCCESS);
-        assertThat(snapshot.attempt()).isEqualTo("attempt-1");
         assertThat(snapshot.orderNo()).isEqualTo("order-1");
     }
 
     @Test
     void shouldParseFailedAndCancelled() {
-        assertThat(StateSnapshot.parse("FAILED:attempt-2").status()).isEqualTo(SeckillStateStatus.FAILED);
-        StateSnapshot cancelled = StateSnapshot.parse("CANCELLED:attempt-3:order-3");
+        assertThat(StateSnapshot.parse("FAILED").status()).isEqualTo(SeckillStateStatus.FAILED);
+        StateSnapshot cancelled = StateSnapshot.parse("CANCELLED:order-3");
         assertThat(cancelled.status()).isEqualTo(SeckillStateStatus.CANCELLED);
         assertThat(cancelled.orderNo()).isEqualTo("order-3");
     }
 
     @Test
-    void shouldRejectInvalidState() {
+    void shouldRejectUnknownState() {
         assertThatThrownBy(() -> StateSnapshot.parse("BROKEN"))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> StateSnapshot.parse("UNKNOWN:abc"))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

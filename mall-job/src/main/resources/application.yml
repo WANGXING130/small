@@ -29,26 +29,22 @@ seckill:
     consumer-group: seckill-order-consumer-group
   order:
     pay-timeout-seconds: 900
-  pending:
-    stale-seconds: 120
-    rollback-seconds: 600
-    scan-batch: 200
-    auto-rollback-enabled: false
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
   state:
     retention-hours: 72
-    processed-set-ttl-hours: 168
   lock:
     enabled: true
-    lease-millis: 5000
-    wait-millis: 200
-    retry-interval-millis: 20
+    lease-millis: 30000
   job:
     close-interval-ms: 30000
-    compensation-interval-ms: 60000
     close-batch: 200
+    normal-close-interval-ms: 30000
+    normal-close-batch: 200
+    recycle-interval-ms: 60000
+    recycle-batch: 50
+    recycle-grace-seconds: 1800
   cancel:
     release-quota: true
 

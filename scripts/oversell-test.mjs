@@ -43,6 +43,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function main() {
   const now = new Date();
   console.log(`[setup] stock=${stock}, users=${users}, skuId=${skuId}`);
+  expectOk(await request('/api/v1/admin/inventory/stocks', {
+    method: 'POST',
+    body: { skuId, name: `TEST-${skuId}`, price: 19.9, stock: 1000 },
+  }), 'seed inventory');
   const created = expectOk(await request('/api/v1/admin/seckill/activities', {
     method: 'POST',
     body: {

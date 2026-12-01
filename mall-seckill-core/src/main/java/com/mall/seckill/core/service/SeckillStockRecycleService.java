@@ -1,0 +1,66 @@
+package com.mall.seckill.core.service;
+
+import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.seckill.core.redis.SeckillKeyBuilder;
+import com.mall.seckill.core.repository.SeckillActivityRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 活动结束库存回收 Job：DB 回收提交后清理该活动 Redis key。
+ */
+@Service
+public class SeckillStockRecycleService {
+
+    private static final Logger log = LoggerFactory.getLogger(SeckillStockRecycleService.class);
+
+    private final SeckillActivityRepository activityRepository;
+    private final SeckillStockRecycleTxService recycleTxService;
+    private final StringRedisTemplate redis;
+    private final SeckillKeyBuilder keys;
+    private final SeckillProperties properties;
+
+    public SeckillStockRecycleService(SeckillActivityRepository activityRepository,
+                                      SeckillStockRecycleTxService recycleTxService,
+                                      StringRedisTemplate redis,
+                                      SeckillKeyBuilder keys,
+                                      SeckillProperties properties) {
+        this.activityRepository = activityRepository;
+        this.recycleTxService = recycleTxService;
+        this.redis = redis;
+        this.keys = keys;
+        this.properties = properties;
+    }
+
+    public int recycleEnded() {
+        LocalDateTime cutoff = LocalDateTime.now()
+                .minusSeconds(properties.getJob().getRecycleGraceSeconds());
+        List<Long> activityIds = activityRepository.findRecyclable(
+                cutoff, properties.getJob().getRecycleBatch());
+        int recycled = 0;
+        for (Long activityId : activityIds) {
+            try {
+                List<Long> skuIds = recycleTxService.recycle(activityId);
+                if (skuIds.isEmpty()) {
+                    continue;
+                }
+                for (Long skuId : skuIds) {
+                    redis.delete(keys.stockKey(activityId, skuId));
+                    redis.delete(keys.stateKey(activityId, skuId));
+                    redis.delete(keys.processedKey(activityId, skuId));
+                }
+                redis.delete(keys.activityKey(activityId));
+                recycled++;
+            } catch (RuntimeException e) {
+                log.error("recycle activity stock failed, retry next round. activityId={}",
+                        activityId, e);
+            }
+        }
+        return recycled;
+    }
+}

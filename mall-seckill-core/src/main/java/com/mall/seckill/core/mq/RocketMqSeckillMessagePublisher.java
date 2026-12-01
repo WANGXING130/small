@@ -35,6 +35,8 @@ public class RocketMqSeckillMessagePublisher
         DefaultMQProducer p = new DefaultMQProducer(properties.getMq().getProducerGroup());
         p.setNamesrvAddr(properties.getMq().getNamesrv());
         p.setSendMsgTimeout(3000);
+        // DCL 版：发送失败不回滚、不重试，保持 PENDING；由人工/对账处理
+        p.setRetryTimesWhenSendFailed(0);
         p.start();
         this.producer = p;
     }

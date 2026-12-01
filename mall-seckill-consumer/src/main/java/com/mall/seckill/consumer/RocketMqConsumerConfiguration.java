@@ -14,6 +14,9 @@ import org.springframework.context.annotation.Configuration;
 
 import java.nio.charset.StandardCharsets;
 
+/**
+ * DCL 版：消费异常也 ACK，不做 MQ 重试；用户按“运气不好”处理。
+ */
 @Configuration
 @ConditionalOnProperty(prefix = "seckill.mq", name = {"enabled", "consumer-enabled"}, havingValue = "true")
 public class RocketMqConsumerConfiguration {
@@ -34,9 +37,8 @@ public class RocketMqConsumerConfiguration {
                 try {
                     listener.onMessage(new String(message.getBody(), StandardCharsets.UTF_8));
                 } catch (Exception e) {
-                    log.error("consume seckill message failed, msgId={}, will retry later",
+                    log.error("consume seckill message failed, ack anyway. msgId={}",
                             message.getMsgId(), e);
-                    return ConsumeConcurrentlyStatus.RECONSUME_LATER;
                 }
             }
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;

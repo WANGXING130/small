@@ -97,14 +97,14 @@ public class SeckillOrderApplicationService {
             throw new BizException(ErrorCode.SYSTEM_BUSY);
         }
 
-        boolean newlyPending = state.status() == SeckillStateStatus.PENDING && attempt.equals(state.attempt());
+        boolean newlyPending = ("PENDING:" + attempt).equals(raw);
         if (newlyPending) {
             try {
                 publisher.publish(new SeckillOrderMessage(attempt, activityId, skuId, userId, 1));
             } catch (RuntimeException e) {
                 // 方案 A：发送结果未知时不回滚。状态保持 PENDING，由 pending 补偿任务重投。
                 // 若消息实际已投递，消费者会正常建单；若未投递，补偿会补发。重复消息由 attempt/唯一键幂等。
-                log.error("publish seckill message failed, keep PENDING for compensation. attempt={}", attempt, e);
+                log.error("publish seckill message failed, keep PENDING (no retry). attempt={}", attempt, e);
             }
         }
         return toResponse(state);

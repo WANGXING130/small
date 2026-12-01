@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 
 /**
- * 用户维度秒杀状态存取。状态 Hash 与库存 key 使用同一个 hash tag，保证 Lua 同槽。
+ * DCL 版状态与 processed Set 读取。
  */
 @Component
 public class SeckillStateStore {
@@ -28,26 +28,11 @@ public class SeckillStateStore {
         return Optional.of(StateSnapshot.parse(raw.toString()));
     }
 
-    /**
-     * 去重优化：attempt 已进入终态并写入 processed Set。
-     * 注意：正确性以 state 内的 attempt 为准，Set 丢失/过期不影响归属判断。
-     */
     public boolean isProcessed(long activityId, long skuId, String attempt) {
         if (attempt == null || attempt.isBlank()) {
             return false;
         }
         Boolean member = redis.opsForSet().isMember(keys.processedKey(activityId, skuId), attempt);
         return Boolean.TRUE.equals(member);
-    }
-
-    public void zremPending(long activityId, long skuId, long userId, String attempt) {
-        if (attempt == null || attempt.isBlank()) {
-            return;
-        }
-        redis.opsForZSet().remove(keys.pendingKey(activityId, skuId), pendingMember(userId, attempt));
-    }
-
-    public static String pendingMember(long userId, String attempt) {
-        return userId + ":" + attempt;
     }
 }

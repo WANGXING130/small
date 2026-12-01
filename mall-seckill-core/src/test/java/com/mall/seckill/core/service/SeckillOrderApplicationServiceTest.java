@@ -86,7 +86,7 @@ class SeckillOrderApplicationServiceTest {
     @Test
     void shouldReturnExistingPendingWithoutTokenOrPublish() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
-                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, "att-old", null)));
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null)));
 
         CreateSeckillOrderResponse response = service.create(USER_ID, request);
 
@@ -97,7 +97,7 @@ class SeckillOrderApplicationServiceTest {
     @Test
     void shouldReturnExistingSuccess() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
-                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "att-1", "S-1")));
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "S-1")));
 
         CreateSeckillOrderResponse response = service.create(USER_ID, request);
 
@@ -137,7 +137,7 @@ class SeckillOrderApplicationServiceTest {
     @Test
     void shouldRetryWhenFailedAndWindowOpen() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
-                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.FAILED, "att-old", null)));
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.FAILED, null)));
         when(activityGuard.getWindow(ACTIVITY_ID)).thenReturn(Optional.of(window(true)));
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
         when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
@@ -153,7 +153,7 @@ class SeckillOrderApplicationServiceTest {
     @Test
     void shouldNotRetryCancelledWhenQuotaNotReleased() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
-                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.CANCELLED, "att-old", "S-1")));
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.CANCELLED, "S-1")));
         when(activityGuard.getWindow(ACTIVITY_ID)).thenReturn(Optional.of(window(false)));
 
         CreateSeckillOrderResponse response = service.create(USER_ID, request);
@@ -166,7 +166,7 @@ class SeckillOrderApplicationServiceTest {
     @Test
     void shouldRetryCancelledWhenQuotaReleased() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
-                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.CANCELLED, "att-old", "S-1")));
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.CANCELLED, "S-1")));
         when(activityGuard.getWindow(ACTIVITY_ID)).thenReturn(Optional.of(window(true)));
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
         when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
@@ -193,7 +193,7 @@ class SeckillOrderApplicationServiceTest {
     @Test
     void shouldQueryFromState() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
-                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "att-1", "S-1")));
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "S-1")));
 
         SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
 

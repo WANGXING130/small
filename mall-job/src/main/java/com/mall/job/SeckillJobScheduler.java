@@ -2,14 +2,16 @@ package com.mall.job;
 
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.service.SeckillCancelService;
-import com.mall.seckill.core.service.SeckillPendingCompensationService;
+import com.mall.seckill.core.service.SeckillStockRecycleService;
+import com.mall.trade.service.NormalOrderTimeoutService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 本地调度实现。生产环境应替换为 XXL-Job 分片任务并加分布式锁。
+ * 本地调度：秒杀超时关单、普通订单超时关单、活动结束库存回收。
+ * 生产替换为 XXL-Job 分片任务。
  */
 @Component
 public class SeckillJobScheduler {
@@ -17,38 +19,54 @@ public class SeckillJobScheduler {
     private static final Logger log = LoggerFactory.getLogger(SeckillJobScheduler.class);
 
     private final SeckillCancelService cancelService;
-    private final SeckillPendingCompensationService compensationService;
+    private final NormalOrderTimeoutService normalOrderTimeoutService;
+    private final SeckillStockRecycleService stockRecycleService;
     private final SeckillProperties properties;
 
     public SeckillJobScheduler(SeckillCancelService cancelService,
-                               SeckillPendingCompensationService compensationService,
+                               NormalOrderTimeoutService normalOrderTimeoutService,
+                               SeckillStockRecycleService stockRecycleService,
                                SeckillProperties properties) {
         this.cancelService = cancelService;
-        this.compensationService = compensationService;
+        this.normalOrderTimeoutService = normalOrderTimeoutService;
+        this.stockRecycleService = stockRecycleService;
         this.properties = properties;
     }
 
     @Scheduled(fixedDelayString = "${seckill.job.close-interval-ms:30000}")
-    public void closeExpiredOrders() {
+    public void closeExpiredSeckillOrders() {
         try {
             int count = cancelService.cancelExpired(properties.getJob().getCloseBatch());
             if (count > 0) {
-                log.info("close expired orders finished, cancelled={}", count);
+                log.info("close expired seckill orders finished, cancelled={}", count);
             }
         } catch (Exception e) {
-            log.error("close expired orders job failed", e);
+            log.error("close expired seckill orders job failed", e);
         }
     }
 
-    @Scheduled(fixedDelayString = "${seckill.job.compensation-interval-ms:60000}")
-    public void compensatePending() {
+    @Scheduled(fixedDelayString = "${seckill.job.normal-close-interval-ms:30000}")
+    public void closeExpiredNormalOrders() {
         try {
-            int count = compensationService.compensate();
+            int count = normalOrderTimeoutService.cancelExpired(
+                    properties.getJob().getNormalCloseBatch());
             if (count > 0) {
-                log.info("pending compensation finished, processed={}", count);
+                log.info("close expired normal orders finished, cancelled={}", count);
             }
         } catch (Exception e) {
-            log.error("pending compensation job failed", e);
+            log.error("close expired normal orders job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.job.recycle-interval-ms:60000}")
+    public void recycleEndedActivities() {
+        try {
+            int count = stockRecycleService.recycleEnded();
+            if (count > 0) {
+                log.info("recycle ended seckill activities finished, recycled={}", count);
+            }
+        } catch (Exception e) {
+            log.error("recycle ended seckill activities job failed", e);
         }
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 消费者停机演练（第一步，方案 A）：
- * 在 consumer 已停止的前提下提交订单，断言状态为 PENDING（消息留在 MQ / 或由补偿重投）。
+ * 在 consumer 已停止的前提下提交订单，断言状态为 PENDING（消息留在 MQ；DCL 版不补偿）。
  *
  * 用法：node scripts/consumer-outage-prepare.mjs [baseUrl]
  * 之后重启 consumer，再执行：
@@ -42,6 +42,10 @@ function expectOk(result, step) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
+  expectOk(await request('/api/v1/admin/inventory/stocks', {
+    method: 'POST',
+    body: { skuId, name: `TEST-${skuId}`, price: 19.9, stock: 1000 },
+  }), 'seed inventory');
   const now = new Date();
   const activity = expectOk(await request('/api/v1/admin/seckill/activities', {
     method: 'POST',

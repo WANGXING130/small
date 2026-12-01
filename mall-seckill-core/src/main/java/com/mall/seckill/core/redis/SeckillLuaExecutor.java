@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * 秒杀状态机 Lua 执行器。
+ * DCL 版状态机 Lua 执行器：state 只存状态，processed Set 记录 attempt。
  */
 @Component
 public class SeckillLuaExecutor {
@@ -36,18 +36,12 @@ public class SeckillLuaExecutor {
         this.cancelScript = loadScript("lua/seckill_state_cancel.lua", Long.class);
     }
 
-    /**
-     * @return 状态字符串，或 "SOLD_OUT"
-     */
     public String deduct(long activityId, long skuId, long userId, String attempt,
                          long ttlSeconds, boolean allowRetryCancelled) {
         String result = redis.execute(deductScript,
-                List.of(keys.stockKey(activityId, skuId),
-                        keys.stateKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId)),
+                List.of(keys.stockKey(activityId, skuId), keys.stateKey(activityId, skuId)),
                 String.valueOf(userId),
                 attempt,
-                String.valueOf(System.currentTimeMillis()),
                 String.valueOf(ttlSeconds),
                 allowRetryCancelled ? "1" : "0");
         if (result == null) {
@@ -58,22 +52,16 @@ public class SeckillLuaExecutor {
 
     public boolean markSuccess(long activityId, long skuId, long userId, String attempt, String orderNo) {
         Long result = redis.execute(successScript,
-                List.of(keys.stateKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
-                        keys.processedKey(activityId, skuId)),
+                List.of(keys.stateKey(activityId, skuId), keys.processedKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
     }
 
-    /**
-     * 仅用于确定不会建单的失败（消费者永久失败/人工确认），不得用于 ACK 超时。
-     */
     public boolean markFailed(long activityId, long skuId, long userId, String attempt) {
         Long result = redis.execute(failScript,
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
                         keys.processedKey(activityId, skuId)),
                 String.valueOf(userId), attempt,
                 String.valueOf(processedTtlSeconds()));
@@ -84,22 +72,18 @@ public class SeckillLuaExecutor {
         Long result = redis.execute(cancelScript,
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
                         keys.processedKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
     }
 
-    /**
-     * 以 DB 为权威对齐 Redis 库存，供对账使用。
-     */
     public void alignStock(long activityId, long skuId, int stock) {
         redis.opsForValue().set(keys.stockKey(activityId, skuId), String.valueOf(stock));
     }
 
     private long processedTtlSeconds() {
-        return properties.getState().getProcessedSetTtlHours() * 3600L;
+        return Math.max(1, properties.getState().getRetentionHours()) * 3600L;
     }
 
     private static <T> DefaultRedisScript<T> loadScript(String path, Class<T> resultType) {

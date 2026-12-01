@@ -1,0 +1,85 @@
+package com.mall.trade.repository;
+
+import com.mall.trade.entity.NormalOrder;
+import com.mall.trade.entity.NormalOrderItem;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public class NormalOrderRepository {
+
+    private static final RowMapper<NormalOrder> ORDER_MAPPER = (rs, rowNum) -> new NormalOrder(
+            rs.getLong("id"),
+            rs.getString("order_no"),
+            rs.getString("client_request_id"),
+            rs.getLong("user_id"),
+            rs.getInt("source"),
+            rs.getBigDecimal("total_amount"),
+            rs.getBigDecimal("pay_amount"),
+            rs.getInt("status"),
+            rs.getTimestamp("expire_time").toLocalDateTime());
+
+    private static final RowMapper<NormalOrderItem> ITEM_MAPPER = (rs, rowNum) -> new NormalOrderItem(
+            rs.getLong("sku_id"),
+            rs.getInt("quantity"),
+            rs.getBigDecimal("unit_price"));
+
+    private final JdbcTemplate jdbc;
+
+    public NormalOrderRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public void insert(String orderNo, String clientRequestId, long userId, int source,
+                       BigDecimal totalAmount, BigDecimal payAmount, int status,
+                       LocalDateTime expireTime) {
+        jdbc.update("INSERT INTO oms_order(order_no, client_request_id, user_id, source, total_amount, "
+                        + "pay_amount, status, expire_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                orderNo, clientRequestId, userId, source, totalAmount, payAmount, status,
+                Timestamp.valueOf(expireTime));
+    }
+
+    public void insertItem(String orderNo, long skuId, int quantity, BigDecimal unitPrice) {
+        jdbc.update("INSERT INTO oms_order_item(order_no, sku_id, quantity, unit_price) "
+                + "VALUES (?, ?, ?, ?)", orderNo, skuId, quantity, unitPrice);
+    }
+
+    public Optional<NormalOrder> findByClientRequestId(String clientRequestId) {
+        List<NormalOrder> list = jdbc.query(
+                "SELECT * FROM oms_order WHERE client_request_id = ?", ORDER_MAPPER, clientRequestId);
+        return list.stream().findFirst();
+    }
+
+    public Optional<NormalOrder> findByOrderNo(String orderNo) {
+        List<NormalOrder> list = jdbc.query(
+                "SELECT * FROM oms_order WHERE order_no = ?", ORDER_MAPPER, orderNo);
+        return list.stream().findFirst();
+    }
+
+    public List<NormalOrderItem> findItems(String orderNo) {
+        return jdbc.query("SELECT sku_id, quantity, unit_price FROM oms_order_item WHERE order_no = ? "
+                + "ORDER BY id", ITEM_MAPPER, orderNo);
+    }
+
+    public int cancel(String orderNo) {
+        return jdbc.update("UPDATE oms_order SET status = 2, cancel_time = NOW(3) "
+                + "WHERE order_no = ? AND status = 0", orderNo);
+    }
+
+    public int markPaid(String orderNo) {
+        return jdbc.update("UPDATE oms_order SET status = 1, pay_time = NOW(3) "
+                + "WHERE order_no = ? AND status = 0", orderNo);
+    }
+
+    public List<NormalOrder> findExpired(LocalDateTime now, int limit) {
+        return jdbc.query("SELECT * FROM oms_order WHERE status = 0 AND expire_time <= ? "
+                + "ORDER BY expire_time LIMIT ?", ORDER_MAPPER, Timestamp.valueOf(now), limit);
+    }
+}

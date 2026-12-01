@@ -56,4 +56,20 @@ public class SeckillStockRepository {
                         + "WHERE activity_id = ? AND sku_id = ?",
                 quantity, quantity, activityId, skuId);
     }
+
+    /**
+     * 活动结束回收时锁定库存行，避免与在途消费者并发。
+     */
+    public Optional<SeckillStock> findForUpdate(long activityId, long skuId) {
+        List<SeckillStock> list = jdbc.query(
+                "SELECT id, activity_id, sku_id, stock, sold FROM seckill_stock "
+                        + "WHERE activity_id = ? AND sku_id = ? FOR UPDATE",
+                MAPPER, activityId, skuId);
+        return list.stream().findFirst();
+    }
+
+    public int clearStock(long activityId, long skuId) {
+        return jdbc.update("UPDATE seckill_stock SET stock = 0, version = version + 1 "
+                + "WHERE activity_id = ? AND sku_id = ?", activityId, skuId);
+    }
 }
