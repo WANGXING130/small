@@ -72,7 +72,7 @@ class SeckillOrderApplicationServiceTest {
     void shouldDeductAndPublishForNewAttempt() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.empty());
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
-        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
+        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), anyLong(), eq(true)))
                 .thenAnswer(invocation -> "PENDING:" + invocation.getArgument(3));
 
         CreateSeckillOrderResponse response = service.create(USER_ID, request);
@@ -110,7 +110,7 @@ class SeckillOrderApplicationServiceTest {
     void shouldRejectSoldOut() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.empty());
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
-        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
+        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), anyLong(), eq(true)))
                 .thenReturn("SOLD_OUT");
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
@@ -124,7 +124,7 @@ class SeckillOrderApplicationServiceTest {
     void shouldKeepPendingWhenPublishFails() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.empty());
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
-        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
+        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), anyLong(), eq(true)))
                 .thenAnswer(invocation -> "PENDING:" + invocation.getArgument(3));
         doThrow(new IllegalStateException("mq down")).when(publisher).publish(any());
 
@@ -140,7 +140,7 @@ class SeckillOrderApplicationServiceTest {
                 .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.FAILED, null)));
         when(activityGuard.getWindow(ACTIVITY_ID)).thenReturn(Optional.of(window(true)));
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
-        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
+        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), anyLong(), eq(true)))
                 .thenAnswer(invocation -> "PENDING:" + invocation.getArgument(3));
 
         CreateSeckillOrderResponse response = service.create(USER_ID, request);
@@ -169,7 +169,7 @@ class SeckillOrderApplicationServiceTest {
                 .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.CANCELLED, "S-1")));
         when(activityGuard.getWindow(ACTIVITY_ID)).thenReturn(Optional.of(window(true)));
         when(activityGuard.requireOpen(ACTIVITY_ID)).thenReturn(window(true));
-        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), eq(true)))
+        when(luaExecutor.deduct(eq(ACTIVITY_ID), eq(SKU_ID), eq(USER_ID), anyString(), anyLong(), anyLong(), eq(true)))
                 .thenAnswer(invocation -> "PENDING:" + invocation.getArgument(3));
 
         CreateSeckillOrderResponse response = service.create(USER_ID, request);
@@ -200,6 +200,23 @@ class SeckillOrderApplicationServiceTest {
         assertThat(response.status()).isEqualTo("SUCCESS");
         assertThat(response.orderNo()).isEqualTo("S-1");
         verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void shouldRepairStalePendingFromDb() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, "att-1"))
+                .thenReturn(Optional.of(0L));
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(order(0)));
+        when(luaExecutor.markSuccess(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1")).thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("SUCCESS");
+        assertThat(response.orderNo()).isEqualTo("S-1");
+        verify(luaExecutor).markSuccess(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
     }
 
     @Test

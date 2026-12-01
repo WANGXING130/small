@@ -23,6 +23,21 @@ public class SeckillKeyBuilder {
         return "seckill:processed:{" + activityId + ":" + skuId + "}";
     }
 
+    /**
+     * 待处理清单：member = userId:attempt，score = 预占时间。
+     * 与 stock/state 同槽，保证可以在同一个 Lua 中原子写入。
+     */
+    public String pendingKey(long activityId, long skuId) {
+        return "seckill:pending:{" + activityId + ":" + skuId + "}";
+    }
+
+    /**
+     * 待处理清单的重投次数，field = userId:attempt。
+     */
+    public String pendingRetryKey(long activityId, long skuId) {
+        return "seckill:pending-retry:{" + activityId + ":" + skuId + "}";
+    }
+
     public String lockKey(long activityId, long skuId, long userId) {
         return "seckill:lock:" + userId + ":" + activityId + ":" + skuId;
     }

@@ -89,6 +89,16 @@ class SeckillOrderMessageHandlerTest {
     }
 
     @Test
+    void shouldDropMessageForAnotherAttempt() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-2")));
+
+        handler.handle(MESSAGE);
+
+        verifyNoInteractions(txService, orderRepository, lock);
+    }
+
+    @Test
     void shouldDropWhenLockBusy() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.of(PENDING));
         when(lock.tryLock(anyString(), anyString())).thenReturn(false);

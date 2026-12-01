@@ -82,8 +82,8 @@ async function main() {
   }
 
   console.log(`\nBROKER OUTAGE TEST PASSED (activityId=${activityId}, skuId=${skuId}, userId=${userId})`);
-  console.log('expected DB: 0 orders; Redis stock = initial - 1; state = PENDING');
-  console.log('DCL 版不重试、不补偿；消息丢失时状态会保持 PENDING，需人工/对账处理。');
+  console.log('expected DB: 0 orders; Redis stock = initial - 1; state = PENDING; pending 清单保留');
+  console.log('broker 恢复后由 pending 恢复 Job 重投消息，消费者建单后状态转 SUCCESS。');
 }
 
 main().catch((error) => {

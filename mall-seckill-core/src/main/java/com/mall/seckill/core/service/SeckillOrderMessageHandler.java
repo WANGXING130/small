@@ -17,17 +17,19 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * DCL 简化版消费者：
+ * DCL 版消费者：
  * - msgIdSet（attempt）预检；
- * - state 必须为 PENDING；
+ * - state 必须为本次 attempt 的 PENDING；
  * - 用户+SKU 锁 + 锁内 DCL；
  * - DB 事务成功 -> SUCCESS + SADD；失败 -> 先查 active 订单，有单 Success，无单 Failed；
- * - 无 pending 补偿、无 MQ 重试：锁忙/state 缺失/异常直接放弃，消息 ACK。
+ * - 锁忙时先短暂重试，仍失败则保留 pending，交给恢复 Job 稍后处理。
  */
 @Service
 public class SeckillOrderMessageHandler {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillOrderMessageHandler.class);
+    private static final int LOCK_MAX_ATTEMPTS = 3;
+    private static final long LOCK_RETRY_SLEEP_MILLIS = 50L;
 
     private final SeckillOrderRepository orderRepository;
     private final SeckillOrderTxService txService;
@@ -60,8 +62,8 @@ public class SeckillOrderMessageHandler {
 
         String lockKey = keys.lockKey(message.activityId(), message.skuId(), message.userId());
         String token = UUID.randomUUID().toString();
-        if (!lock.tryLock(lockKey, token)) {
-            log.warn("seckill lock busy, drop duplicate. activityId={}, skuId={}, userId={}, attempt={}",
+        if (!tryLockWithRetry(lockKey, token)) {
+            log.warn("seckill lock busy, leave PENDING for recovery job. activityId={}, skuId={}, userId={}, attempt={}",
                     message.activityId(), message.skuId(), message.userId(), message.attempt());
             return;
         }
@@ -108,6 +110,27 @@ public class SeckillOrderMessageHandler {
         }
     }
 
+    /**
+     * 锁忙通常只是同一用户+SKU 的重复消息在排队，短暂重试即可；
+     * 仍拿不到就放弃本次消费，但不能删除 pending 记录。
+     */
+    private boolean tryLockWithRetry(String lockKey, String token) {
+        for (int attempt = 1; attempt <= LOCK_MAX_ATTEMPTS; attempt++) {
+            if (lock.tryLock(lockKey, token)) {
+                return true;
+            }
+            if (attempt < LOCK_MAX_ATTEMPTS) {
+                try {
+                    Thread.sleep(LOCK_RETRY_SLEEP_MILLIS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean canProcess(SeckillOrderMessage message) {
         Optional<StateSnapshot> state = stateStore.get(message.activityId(), message.skuId(),
                 message.userId());
@@ -117,6 +140,14 @@ public class SeckillOrderMessageHandler {
             return false;
         }
         if (state.get().status() != SeckillStateStatus.PENDING) {
+            return false;
+        }
+        String owner = state.get().attempt();
+        if (owner != null && !owner.equals(message.attempt())) {
+            log.warn("state belongs to another attempt, drop stale message. activityId={}, skuId={}, "
+                            + "userId={}, attempt={}, owner={}",
+                    message.activityId(), message.skuId(), message.userId(),
+                    message.attempt(), owner);
             return false;
         }
         return true;

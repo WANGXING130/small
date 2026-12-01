@@ -35,4 +35,16 @@ public class SeckillStateStore {
         Boolean member = redis.opsForSet().isMember(keys.processedKey(activityId, skuId), attempt);
         return Boolean.TRUE.equals(member);
     }
+
+    /**
+     * pending 清单中的预占时间；空表示清单里没有这笔预占。
+     */
+    public Optional<Long> pendingScore(long activityId, long skuId, long userId, String attempt) {
+        if (attempt == null || attempt.isBlank()) {
+            return Optional.empty();
+        }
+        Double score = redis.opsForZSet().score(keys.pendingKey(activityId, skuId),
+                userId + ":" + attempt);
+        return score == null ? Optional.empty() : Optional.of(score.longValue());
+    }
 }

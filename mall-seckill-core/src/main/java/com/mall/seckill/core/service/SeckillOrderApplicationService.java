@@ -87,7 +87,8 @@ public class SeckillOrderApplicationService {
 
         String attempt = UUID.randomUUID().toString();
         long ttlSeconds = stateTtlSeconds(window, now);
-        String raw = luaExecutor.deduct(activityId, skuId, userId, attempt, ttlSeconds, window.releaseQuota());
+        String raw = luaExecutor.deduct(activityId, skuId, userId, attempt, ttlSeconds, now,
+                window.releaseQuota());
         if ("SOLD_OUT".equals(raw)) {
             throw new BizException(ErrorCode.SOLD_OUT);
         }
@@ -114,7 +115,15 @@ public class SeckillOrderApplicationService {
         try {
             Optional<StateSnapshot> state = stateStore.get(activityId, skuId, userId);
             if (state.isPresent()) {
-                return toResult(state.get());
+                StateSnapshot snapshot = state.get();
+                if (snapshot.status() == SeckillStateStatus.PENDING) {
+                    Optional<SeckillOrder> repaired = tryRepairPending(userId, activityId, skuId, snapshot);
+                    if (repaired.isPresent()) {
+                        return new SeckillResultResponse(SeckillStateStatus.SUCCESS.name(),
+                                repaired.get().orderNo(), null, System.currentTimeMillis());
+                    }
+                }
+                return toResult(snapshot);
             }
         } catch (RuntimeException e) {
             log.warn("read seckill state failed, fallback to DB. activityId={}, skuId={}, userId={}",
@@ -132,6 +141,39 @@ public class SeckillOrderApplicationService {
         }
         return new SeckillResultResponse(SeckillStateStatus.FAILED.name(), null, "NO_RECORD",
                 System.currentTimeMillis());
+    }
+
+    /**
+     * 读修复：PENDING 超时后按 DB 事实判断，有活跃订单则直接返回成功并补齐 Redis 终态。
+     */
+    private Optional<SeckillOrder> tryRepairPending(long userId, long activityId, long skuId,
+                                                    StateSnapshot snapshot) {
+        long now = System.currentTimeMillis();
+        Optional<Long> pendingSince = stateStore.pendingScore(activityId, skuId, userId, snapshot.attempt());
+        boolean timedOut = pendingSince.isEmpty()
+                || now - pendingSince.get() >= properties.getPending().getTimeoutMillis();
+        if (!timedOut) {
+            return Optional.empty();
+        }
+
+        Optional<SeckillOrder> active = orderRepository.findByActivitySkuUser(activityId, skuId, userId);
+        if (active.isEmpty()) {
+            return Optional.empty();
+        }
+        if (snapshot.attempt() != null) {
+            try {
+                boolean ok = luaExecutor.markSuccess(activityId, skuId, userId,
+                        snapshot.attempt(), active.get().orderNo());
+                if (!ok) {
+                    log.warn("read repair skipped, state changed. activityId={}, skuId={}, userId={}, attempt={}",
+                            activityId, skuId, userId, snapshot.attempt());
+                }
+            } catch (RuntimeException e) {
+                log.warn("read repair failed to write state. activityId={}, skuId={}, userId={}, attempt={}",
+                        activityId, skuId, userId, snapshot.attempt(), e);
+            }
+        }
+        return active;
     }
 
     private long stateTtlSeconds(SeckillActivityGuard.ActivityWindow window, long now) {

@@ -2,6 +2,7 @@ package com.mall.job;
 
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.service.SeckillCancelService;
+import com.mall.seckill.core.service.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.SeckillStockRecycleService;
 import com.mall.trade.service.NormalOrderTimeoutService;
 import org.slf4j.Logger;
@@ -21,16 +22,31 @@ public class SeckillJobScheduler {
     private final SeckillCancelService cancelService;
     private final NormalOrderTimeoutService normalOrderTimeoutService;
     private final SeckillStockRecycleService stockRecycleService;
+    private final SeckillPendingRecoveryService pendingRecoveryService;
     private final SeckillProperties properties;
 
     public SeckillJobScheduler(SeckillCancelService cancelService,
                                NormalOrderTimeoutService normalOrderTimeoutService,
                                SeckillStockRecycleService stockRecycleService,
+                               SeckillPendingRecoveryService pendingRecoveryService,
                                SeckillProperties properties) {
         this.cancelService = cancelService;
         this.normalOrderTimeoutService = normalOrderTimeoutService;
         this.stockRecycleService = stockRecycleService;
+        this.pendingRecoveryService = pendingRecoveryService;
         this.properties = properties;
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.pending.scan-interval-ms:30000}")
+    public void recoverPendingReservations() {
+        try {
+            int count = pendingRecoveryService.recover(properties.getPending().getBatch());
+            if (count > 0) {
+                log.info("recover pending seckill reservations finished, handled={}", count);
+            }
+        } catch (Exception e) {
+            log.error("recover pending seckill reservations job failed", e);
+        }
     }
 
     @Scheduled(fixedDelayString = "${seckill.job.close-interval-ms:30000}")

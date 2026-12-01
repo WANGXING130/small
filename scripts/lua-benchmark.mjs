@@ -36,6 +36,7 @@ const clusterSeeds = arg('cluster-seeds',
 
 const stockKey = `bench:stock:{${activityId}:${skuId}}`;
 const stateKey = `bench:state:{${activityId}:${skuId}}`;
+const pendingKey = `bench:pending:{${activityId}:${skuId}}`;
 
 const lua = readFileSync(
   resolve(__dirname, '..', 'mall-seckill-core', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
@@ -71,6 +72,7 @@ async function main() {
   async function resetKeys(stock) {
     await primary.del(stockKey);
     await primary.del(stateKey);
+    await primary.del(pendingKey);
     await primary.set(stockKey, String(stock));
   }
 
@@ -78,11 +80,11 @@ async function main() {
     const userId = String(1_000_000 + index);
     const attempt = `bench-att-${index}`;
     if (clusterMode) {
-      return client.eval(lua, 2, stockKey, stateKey,
-        userId, attempt, '3600', '1');
+      return client.eval(lua, 3, stockKey, stateKey, pendingKey,
+        userId, attempt, '3600', '1', String(Date.now()));
     }
-    return client.evalsha(sha, 2, stockKey, stateKey,
-      userId, attempt, '3600', '1');
+    return client.evalsha(sha, 3, stockKey, stateKey, pendingKey,
+      userId, attempt, '3600', '1', String(Date.now()));
   }
 
   await resetKeys(10_000);
@@ -148,6 +150,7 @@ async function main() {
 
   await primary.del(stockKey);
   await primary.del(stateKey);
+  await primary.del(pendingKey);
   await primary.quit();
 
   if (failures > 0 || soldOutCount > 0) {

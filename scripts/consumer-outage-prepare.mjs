@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 消费者停机演练（第一步，方案 A）：
- * 在 consumer 已停止的前提下提交订单，断言状态为 PENDING（消息留在 MQ；DCL 版不补偿）。
+ * 在 consumer 已停止的前提下提交订单，断言状态为 PENDING（消息留在 MQ）。
+ * 重启 consumer 后消息会被正常消费；若消息丢失，pending 恢复 Job 会按清单重投。
  *
  * 用法：node scripts/consumer-outage-prepare.mjs [baseUrl]
  * 之后重启 consumer，再执行：

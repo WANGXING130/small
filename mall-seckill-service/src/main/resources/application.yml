@@ -43,6 +43,12 @@ seckill:
   lock:
     enabled: true
     lease-millis: 30000
+  pending:
+    timeout-millis: 15000
+    scan-interval-ms: 30000
+    batch: 200
+    max-retry: 5
+    backoff-millis: 30000
   cancel:
     release-quota: true
 

@@ -12,7 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * DCL 版状态机 Lua 执行器：state 只存状态，processed Set 记录 attempt。
+ * DCL 版状态机 Lua 执行器：
+ * - state 记录 PENDING:<attempt>；
+ * - processed Set 记录终态 attempt；
+ * - pending ZSet 记录尚未结案的预占，供恢复 Job 扫描。
  */
 @Component
 public class SeckillLuaExecutor {
@@ -24,6 +27,7 @@ public class SeckillLuaExecutor {
     private final DefaultRedisScript<Long> successScript;
     private final DefaultRedisScript<Long> failScript;
     private final DefaultRedisScript<Long> cancelScript;
+    private final DefaultRedisScript<Long> repairScript;
 
     public SeckillLuaExecutor(StringRedisTemplate redis, SeckillKeyBuilder keys,
                               SeckillProperties properties) {
@@ -34,16 +38,20 @@ public class SeckillLuaExecutor {
         this.successScript = loadScript("lua/seckill_state_success.lua", Long.class);
         this.failScript = loadScript("lua/seckill_state_fail.lua", Long.class);
         this.cancelScript = loadScript("lua/seckill_state_cancel.lua", Long.class);
+        this.repairScript = loadScript("lua/seckill_state_repair.lua", Long.class);
     }
 
     public String deduct(long activityId, long skuId, long userId, String attempt,
-                         long ttlSeconds, boolean allowRetryCancelled) {
+                         long ttlSeconds, long nowMillis, boolean allowRetryCancelled) {
         String result = redis.execute(deductScript,
-                List.of(keys.stockKey(activityId, skuId), keys.stateKey(activityId, skuId)),
+                List.of(keys.stockKey(activityId, skuId),
+                        keys.stateKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId)),
                 String.valueOf(userId),
                 attempt,
                 String.valueOf(ttlSeconds),
-                allowRetryCancelled ? "1" : "0");
+                allowRetryCancelled ? "1" : "0",
+                String.valueOf(nowMillis));
         if (result == null) {
             throw new IllegalStateException("Redis Lua deduct returned null");
         }
@@ -52,7 +60,10 @@ public class SeckillLuaExecutor {
 
     public boolean markSuccess(long activityId, long skuId, long userId, String attempt, String orderNo) {
         Long result = redis.execute(successScript,
-                List.of(keys.stateKey(activityId, skuId), keys.processedKey(activityId, skuId)),
+                List.of(keys.stateKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId),
+                        keys.pendingRetryKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
@@ -62,7 +73,9 @@ public class SeckillLuaExecutor {
         Long result = redis.execute(failScript,
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
-                        keys.processedKey(activityId, skuId)),
+                        keys.processedKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId),
+                        keys.pendingRetryKey(activityId, skuId)),
                 String.valueOf(userId), attempt,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
@@ -72,10 +85,33 @@ public class SeckillLuaExecutor {
         Long result = redis.execute(cancelScript,
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
-                        keys.processedKey(activityId, skuId)),
+                        keys.processedKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId),
+                        keys.pendingRetryKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
+    }
+
+    /**
+     * 修复 state 已缺失的 pending 残留。只有从 pending 清单移除成功的调用方才会结算/回补。
+     *
+     * @param targetState  非空时补写该状态（如 SUCCESS:orderNo / CANCELLED:orderNo）；
+     *                     空字符串表示保持 state 缺失，允许用户重试
+     * @param restoreStock 是否回补库存
+     * @return 1 已处理；2 已处理但 stock key 缺失、未回补；0 无需处理
+     */
+    public int repairMissingReservation(long activityId, long skuId, long userId,
+                                        String attempt, String targetState, boolean restoreStock) {
+        Long result = redis.execute(repairScript,
+                List.of(keys.stockKey(activityId, skuId),
+                        keys.stateKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId),
+                        keys.pendingRetryKey(activityId, skuId)),
+                String.valueOf(userId), attempt, targetState == null ? "" : targetState,
+                restoreStock ? "1" : "0", String.valueOf(processedTtlSeconds()));
+        return result == null ? 0 : result.intValue();
     }
 
     public void alignStock(long activityId, long skuId, int stock) {

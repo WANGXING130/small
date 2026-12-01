@@ -28,6 +28,7 @@ const activityId = 9101;
 const skuId = 9101;
 const stockKey = `seckill:stock:{${activityId}:${skuId}}`;
 const stateKey = `seckill:state:{${activityId}:${skuId}}`;
+const pendingKey = `seckill:pending:{${activityId}:${skuId}}`;
 const wrongTagKey = `seckill:state:{${activityId}:${skuId + 1}}`;
 
 const cluster = new Redis.Cluster(seeds, {
@@ -66,25 +67,29 @@ async function main() {
 
   await cluster.del(stockKey);
   await cluster.del(stateKey);
+  await cluster.del(pendingKey);
   await cluster.set(stockKey, '10');
 
   const attempt = `cluster-att-${Date.now()}`;
-  const result = await cluster.eval(lua, 2, stockKey, stateKey,
-    '7001', attempt, '3600', '1');
+  const result = await cluster.eval(lua, 3, stockKey, stateKey, pendingKey,
+    '7001', attempt, '3600', '1', String(Date.now()));
   console.log(`deduct result : ${result}`);
   assert(result === `PENDING:${attempt}`, 'expected PENDING:attempt');
 
   const remaining = await cluster.get(stockKey);
   const stateValue = await cluster.hget(stateKey, '7001');
+  const pendingScore = await cluster.zscore(pendingKey, `7001:${attempt}`);
   console.log(`redis stock   : ${remaining}`);
   console.log(`state value   : ${stateValue}`);
+  console.log(`pending score : ${pendingScore}`);
   assert(remaining === '9', 'redis stock should be 9');
-  assert(stateValue === 'PENDING', 'state should be PENDING');
+  assert(stateValue === `PENDING:${attempt}`, 'state should be PENDING:attempt');
+  assert(pendingScore !== null, 'pending member should exist');
 
   let crossSlotError = null;
   try {
-    await cluster.eval(lua, 2, stockKey, wrongTagKey,
-      '7001', 'cross-slot', '3600', '1');
+    await cluster.eval(lua, 3, stockKey, wrongTagKey, pendingKey,
+      '7001', 'cross-slot', '3600', '1', String(Date.now()));
   } catch (error) {
     crossSlotError = error;
   }
@@ -94,6 +99,7 @@ async function main() {
 
   await cluster.del(stockKey);
   await cluster.del(stateKey);
+  await cluster.del(pendingKey);
   await cluster.del(wrongTagKey);
 
   console.log('\nCLUSTER VALIDATION PASSED');

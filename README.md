@@ -1,6 +1,6 @@
-# 微服务秒杀商城（DCL 简化版）
+# 微服务秒杀商城（DCL 版）
 
-当前实现采用 **msgIdSet + 用户锁 + DCL + DB 约束**，刻意砍掉 pending 补偿、MQ 重试、自动回滚和 attempt-in-state。
+当前实现采用 **msgIdSet + 用户锁 + DCL + DB 约束**，并用 **pending 清单 + 超时恢复 Job** 收敛异常路径；仍不做 MQ 重试和自动回滚。
 
 技术基线：JDK 17、Spring Boot 3.3.5、MySQL 8、Redis 7、RocketMQ 5.3.1。
 
@@ -13,7 +13,7 @@ seckill-mall
 ├── mall-seckill-core        DCL 状态机、Lua、锁、仓储、消费者；普通下单/库存 slice（com.mall.trade）
 ├── mall-seckill-service     REST 服务（下单、令牌、结果查询、管理端、本地演示）
 ├── mall-seckill-consumer    RocketMQ 消费者（异常也 ACK，不重试）
-├── mall-job                 超时关单
+├── mall-job                 超时关单、pending 恢复、活动结束库存回收
 ├── deploy/                  RocketMQ 配置
 ├── scripts                  冒烟、压测、演练脚本
 └── docs                     设计、DCL 说明、历史方案
@@ -42,16 +42,18 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 | 项 | 实现 |
 |---|---|
 | 幂等键 | `(activityId, skuId, userId)` |
-| attempt | 服务端 UUID，只用于消息/processed Set |
-| state | `PENDING` / `SUCCESS:orderNo` / `FAILED` / `CANCELLED:orderNo` |
+| attempt | 服务端 UUID；写入 `PENDING:<attempt>`，并作为 processed Set 的 member |
+| state | `PENDING:<attempt>` / `SUCCESS:orderNo` / `FAILED` / `CANCELLED:orderNo` |
 | processed | `seckill:processed:{aid:skuId}` Set，member=attempt |
-| 用户锁 | `seckill:lock:{userId}:{aid}:{skuId}`，SET NX PX，无等待/续期 |
-| 消费者 | 锁 + DCL + DB 事务 |
+| pending | `seckill:pending:{aid:skuId}` ZSet，member=`userId:attempt`，score=预占时间 |
+| 用户锁 | `seckill:lock:{userId}:{aid}:{skuId}`，SET NX PX，短暂重试、无等待/续期 |
+| 消费者 | 锁 + DCL + DB 事务；锁忙保留 pending，不写终态 |
 | 失败 | 先查 active 订单：有单 Success，无单 Failed |
-| 发送失败 | 保持 PENDING，不回滚、不重发 |
-| MQ 异常 | 记录日志后 ACK，不重试 |
-| 补偿 | 无 pending 补偿、无自动回滚 |
-| 关单 | 与消费者共用用户+SKU 锁 |
+| 发送失败 | 保持 PENDING，由恢复 Job 按 DB 事实重投或置失败 |
+| MQ 异常 | 记录日志后 ACK，不重试；pending 清单兜底 |
+| 补偿 | 超时恢复 Job：有单补 SUCCESS/CANCELLED，无单有界重投，state 缺失幂等回补库存 |
+| 读修复 | 查询发现 PENDING 超时，直接查 DB 活跃订单并补状态 |
+| 关单 | 与消费者共用用户+SKU 锁；支持 `PENDING -> CANCELLED` 并回补库存 |
 
 详细流程见 `docs/DCL版-实施说明.md`。
 
@@ -73,7 +75,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**42 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；state=`SUCCESS:orderNo`，processed Set 命中，锁释放，无 pending key，消费者无 ERROR。
+本地验证（2026-12-01）：**51 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
 
 手工：
 
@@ -136,6 +138,12 @@ seckill:
   lock:
     enabled: true
     lease-millis: 30000
+  pending:
+    timeout-millis: 15000
+    scan-interval-ms: 30000
+    batch: 200
+    max-retry: 5
+    backoff-millis: 30000
   job:
     close-interval-ms: 30000
     close-batch: 200
@@ -150,13 +158,14 @@ seckill:
 
 ## 8. 已知边界（按业务取舍）
 
-- **发送失败/消息丢失**：state 长期 PENDING，库存被占用；无自动补偿，需人工/对账。
-- **MQ 不重试**：瞬时失败、解析失败、DB 抖动都会表现为用户失败或 PENDING。
-- **锁忙**：重复消息直接丢弃；持锁者崩溃时可能丢消息。
-- **锁租约**：DB 事务超过 lease 时可能有第二个消费者进入；DB 条件更新/唯一键兜底。
-- **state 缺失**：直接丢弃消息，不建单。
-- **迁移失败**：只打日志；依赖对账或人工修复。
-- 无 DLQ 消费者；无 pending 补偿；无 auto-rollback。
+- **发送失败/消息丢失**：state 保持 PENDING；恢复 Job 在 `timeout-millis` 后按 DB 事实重投，超过 `max-retry` 或活动结束后置 FAILED 并回补库存。
+- **MQ 不重试**：瞬时失败、解析失败、DB 抖动仍表现为 PENDING/FAILED，但由 pending 清单和恢复 Job 兜底。
+- **锁忙**：消费者短暂重试，仍忙则保留 pending，不再直接丢账。
+- **锁租约**：DB 事务超过 lease 时可能有第二个消费者进入；state 要求 attempt 精确匹配 + DB 条件更新/唯一键兜底。
+- **state 缺失**：恢复 Job 以 pending 清单为凭据，幂等回补库存；查询可回落 DB。
+- **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
+- **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
+- 无 DLQ 消费者；无 auto-rollback。
 - 管理端无鉴权，`demo-setup` 仅 local profile。
 - 真实支付渠道/回调/对账尚未实现，当前为 mock 支付。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。

@@ -45,6 +45,12 @@ seckill:
     recycle-interval-ms: 60000
     recycle-batch: 50
     recycle-grace-seconds: 1800
+  pending:
+    timeout-millis: 15000
+    scan-interval-ms: 30000
+    batch: 200
+    max-retry: 5
+    backoff-millis: 30000
   cancel:
     release-quota: true
 

@@ -10,8 +10,9 @@ class StateSnapshotTest {
     @Test
     void shouldParsePending() {
         assertThat(StateSnapshot.parse("PENDING").status()).isEqualTo(SeckillStateStatus.PENDING);
-        // 预占 Lua 对新 Pending 会带 attempt 返回，但 state 只存 PENDING
-        assertThat(StateSnapshot.parse("PENDING:attempt-1").status()).isEqualTo(SeckillStateStatus.PENDING);
+        StateSnapshot pending = StateSnapshot.parse("PENDING:attempt-1");
+        assertThat(pending.status()).isEqualTo(SeckillStateStatus.PENDING);
+        assertThat(pending.attempt()).isEqualTo("attempt-1");
     }
 
     @Test

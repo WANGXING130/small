@@ -55,7 +55,7 @@ public class SeckillCancelService {
                 boolean ok = luaExecutor.markCancelled(order.activityId(), order.skuId(),
                         order.userId(), order.attemptId(), order.orderNo());
                 if (!ok) {
-                    log.warn("DB order cancelled but state is not SUCCESS, skip Redis write. orderNo={}",
+                    log.warn("DB order cancelled but state is not SUCCESS/PENDING, skip Redis write. orderNo={}",
                             order.orderNo());
                 }
                 cancelled++;

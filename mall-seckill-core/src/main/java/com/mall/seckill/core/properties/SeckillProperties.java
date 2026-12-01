@@ -3,7 +3,7 @@ package com.mall.seckill.core.properties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * DCL 简化版配置：无 pending 补偿、无自动回滚、无锁等待。
+ * DCL 配置：pending 清单 + 超时恢复 Job 负责异常路径收敛。
  */
 @ConfigurationProperties(prefix = "seckill")
 public class SeckillProperties {
@@ -15,6 +15,7 @@ public class SeckillProperties {
     private Cancel cancel = new Cancel();
     private State state = new State();
     private Lock lock = new Lock();
+    private Pending pending = new Pending();
 
     public Mq getMq() {
         return mq;
@@ -70,6 +71,14 @@ public class SeckillProperties {
 
     public void setLock(Lock lock) {
         this.lock = lock;
+    }
+
+    public Pending getPending() {
+        return pending;
+    }
+
+    public void setPending(Pending pending) {
+        this.pending = pending;
     }
 
     public static class Mq {
@@ -273,6 +282,72 @@ public class SeckillProperties {
 
         public void setLeaseMillis(long leaseMillis) {
             this.leaseMillis = leaseMillis;
+        }
+    }
+
+    /**
+     * pending 超时恢复配置。
+     */
+    public static class Pending {
+        /**
+         * 预占后超过该时间仍未结案，交给恢复 Job 处理。
+         */
+        private long timeoutMillis = 15000;
+        /**
+         * 恢复 Job 的扫描间隔。
+         */
+        private long scanIntervalMs = 30000;
+        /**
+         * 单轮最多处理的 pending 数量。
+         */
+        private int batch = 200;
+        /**
+         * 同一笔预占最多重投次数，超过后置为 FAILED 并回补库存。
+         */
+        private int maxRetry = 5;
+        /**
+         * 重投后的退避时间。
+         */
+        private long backoffMillis = 30000;
+
+        public long getTimeoutMillis() {
+            return timeoutMillis;
+        }
+
+        public void setTimeoutMillis(long timeoutMillis) {
+            this.timeoutMillis = timeoutMillis;
+        }
+
+        public long getScanIntervalMs() {
+            return scanIntervalMs;
+        }
+
+        public void setScanIntervalMs(long scanIntervalMs) {
+            this.scanIntervalMs = scanIntervalMs;
+        }
+
+        public int getBatch() {
+            return batch;
+        }
+
+        public void setBatch(int batch) {
+            this.batch = batch;
+        }
+
+        public int getMaxRetry() {
+            return maxRetry;
+        }
+
+        public void setMaxRetry(int maxRetry) {
+            this.maxRetry = maxRetry;
+        }
+
+        public long getBackoffMillis() {
+            return backoffMillis;
+        }
+
+        public void setBackoffMillis(long backoffMillis) {
+            this.backoffMillis = backoffMillis;
         }
     }
 }
