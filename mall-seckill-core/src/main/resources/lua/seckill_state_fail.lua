@@ -14,7 +14,10 @@ if current ~= ('PENDING:' .. ARGV[2]) and current ~= 'PENDING' then
     return 0
 end
 redis.call('HSET', KEYS[2], ARGV[1], 'FAILED')
-redis.call('INCR', KEYS[1])
+-- stock key 已过期/被回收时不重建，避免产生幽灵库存
+if redis.call('EXISTS', KEYS[1]) == 1 then
+    redis.call('INCR', KEYS[1])
+end
 redis.call('SADD', KEYS[3], ARGV[2])
 redis.call('EXPIRE', KEYS[3], tonumber(ARGV[3]))
 redis.call('ZREM', KEYS[4], member)

@@ -98,8 +98,8 @@ stock/state/processed/pending 共用 `{aid:skuId}` 同槽，保证在同一个 L
 ## 5. Lua 终态
 
 - `PENDING:<attempt>` → `SUCCESS:orderNo`：`SADD processed attempt`，`ZREM pending`，`HDEL retry`；
-- `PENDING:<attempt>` → `FAILED`：`INCR` 库存，`SADD processed attempt`，`ZREM pending`，`HDEL retry`；
-- `SUCCESS:orderNo` 或 `PENDING:<attempt>` → `CANCELLED:orderNo`：`INCR` 库存，`SADD processed attempt`，`ZREM pending`，`HDEL retry`。
+- `PENDING:<attempt>` → `FAILED`：`INCR` 库存（stock key 不存在时不重建），`SADD processed attempt`，`ZREM pending`，`HDEL retry`；
+- `SUCCESS:orderNo` 或 `PENDING:<attempt>` → `CANCELLED:orderNo`：`INCR` 库存（stock key 不存在时不重建），`SADD processed attempt`，`ZREM pending`，`HDEL retry`。
 
 所有终态写入都要求 attempt 精确匹配（滚动升级期间兼容旧的 `PENDING`），避免重复回补和陈旧消息误写。
 
@@ -171,7 +171,7 @@ seckill:
 1. **发送失败/消息丢失**：由 pending 清单 + 恢复 Job 收敛，最长收敛时间约为 `timeout-millis + max-retry × backoff-millis`；超过上限会置 FAILED 并回补库存。
 2. **锁忙**：消费者短暂重试，仍忙保留 pending；持锁者崩溃时锁 30s 后自动释放，由 Job 重试。
 3. **锁租约**：DB 事务超过 lease 时，另一个消费者可进入；state 要求 attempt 精确匹配 + DB 条件更新/唯一键兜底。
-4. **state 缺失**：Job 在用户锁内按 DB 事实补写终态或幂等回补库存；查询可回落 DB。stock key 已不存在时只清理 pending、不重建库存。
+4. **state 缺失**：Job 在用户锁内按 DB 事实补写终态或幂等回补库存；查询可回落 DB。stock key 已不存在时只清理 pending、不重建库存（FAILED/CANCELLED 回补同样遵守该规则）。
 5. **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
 6. **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 7. **无 MQ 重试/DLQ**：瞬时失败仍表现为 PENDING/FAILED，由 Job 兜底；消费者异常仍直接 ACK。
