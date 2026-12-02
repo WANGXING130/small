@@ -26,6 +26,9 @@ public enum ErrorCode {
 
     ORDER_NOT_FOUND(4001, "订单不存在", 404),
     ORDER_STATUS_ILLEGAL(4002, "订单状态不允许该操作", 409),
+    PAYMENT_NOT_FOUND(4003, "支付单不存在", 404),
+    PAYMENT_AMOUNT_MISMATCH(4004, "支付金额与原单不一致", 409),
+    PAYMENT_STATUS_ILLEGAL(4005, "支付单状态不允许该操作", 409),
 
     INTERNAL_ERROR(5001, "内部错误", 500);
 

@@ -16,6 +16,7 @@ public class SeckillProperties {
     private State state = new State();
     private Lock lock = new Lock();
     private Pending pending = new Pending();
+    private Payment payment = new Payment();
 
     public Mq getMq() {
         return mq;
@@ -79,6 +80,14 @@ public class SeckillProperties {
 
     public void setPending(Pending pending) {
         this.pending = pending;
+    }
+
+    public Payment getPayment() {
+        return payment;
+    }
+
+    public void setPayment(Payment payment) {
+        this.payment = payment;
     }
 
     public static class Mq {
@@ -282,6 +291,60 @@ public class SeckillProperties {
 
         public void setLeaseMillis(long leaseMillis) {
             this.leaseMillis = leaseMillis;
+        }
+    }
+
+    /**
+     * 支付与对账配置。
+     */
+    public static class Payment {
+        private String channel = "mock";
+        private String mockSecret = "dev-pay-secret";
+        /**
+         * 回调时间戳允许的偏差，防重放。
+         */
+        private long callbackWindowSeconds = 300;
+        private long reconcileIntervalMs = 60000;
+        private int reconcileBatch = 200;
+
+        public String getChannel() {
+            return channel;
+        }
+
+        public void setChannel(String channel) {
+            this.channel = channel;
+        }
+
+        public String getMockSecret() {
+            return mockSecret;
+        }
+
+        public void setMockSecret(String mockSecret) {
+            this.mockSecret = mockSecret;
+        }
+
+        public long getCallbackWindowSeconds() {
+            return callbackWindowSeconds;
+        }
+
+        public void setCallbackWindowSeconds(long callbackWindowSeconds) {
+            this.callbackWindowSeconds = callbackWindowSeconds;
+        }
+
+        public long getReconcileIntervalMs() {
+            return reconcileIntervalMs;
+        }
+
+        public void setReconcileIntervalMs(long reconcileIntervalMs) {
+            this.reconcileIntervalMs = reconcileIntervalMs;
+        }
+
+        public int getReconcileBatch() {
+            return reconcileBatch;
+        }
+
+        public void setReconcileBatch(int reconcileBatch) {
+            this.reconcileBatch = reconcileBatch;
         }
     }
 

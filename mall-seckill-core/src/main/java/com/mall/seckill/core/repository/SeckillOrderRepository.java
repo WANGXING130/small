@@ -51,6 +51,12 @@ public class SeckillOrderRepository {
                 Timestamp.valueOf(expireTime));
     }
 
+    public Optional<SeckillOrder> findByOrderNo(String orderNo) {
+        List<SeckillOrder> list = jdbc.query(
+                "SELECT * FROM seckill_order WHERE order_no = ?", ORDER_MAPPER, orderNo);
+        return list.stream().findFirst();
+    }
+
     public Optional<SeckillOrder> findByAttemptId(String attemptId) {
         List<SeckillOrder> list = jdbc.query(
                 "SELECT * FROM seckill_order WHERE attempt_id = ?", ORDER_MAPPER, attemptId);

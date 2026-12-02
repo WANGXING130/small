@@ -53,6 +53,12 @@ seckill:
     backoff-millis: 30000
   cancel:
     release-quota: true
+  payment:
+    channel: mock
+    mock-secret: dev-pay-secret
+    callback-window-seconds: 300
+    reconcile-interval-ms: 60000
+    reconcile-batch: 200
 
 management:
   endpoints:

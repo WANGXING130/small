@@ -1,5 +1,6 @@
 package com.mall.job;
 
+import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
@@ -23,17 +24,20 @@ public class SeckillJobScheduler {
     private final NormalOrderTimeoutService normalOrderTimeoutService;
     private final SeckillStockRecycleService stockRecycleService;
     private final SeckillPendingRecoveryService pendingRecoveryService;
+    private final PaymentReconcileService paymentReconcileService;
     private final SeckillProperties properties;
 
     public SeckillJobScheduler(SeckillCancelService cancelService,
                                NormalOrderTimeoutService normalOrderTimeoutService,
                                SeckillStockRecycleService stockRecycleService,
                                SeckillPendingRecoveryService pendingRecoveryService,
+                               PaymentReconcileService paymentReconcileService,
                                SeckillProperties properties) {
         this.cancelService = cancelService;
         this.normalOrderTimeoutService = normalOrderTimeoutService;
         this.stockRecycleService = stockRecycleService;
         this.pendingRecoveryService = pendingRecoveryService;
+        this.paymentReconcileService = paymentReconcileService;
         this.properties = properties;
     }
 
@@ -46,6 +50,19 @@ public class SeckillJobScheduler {
             }
         } catch (Exception e) {
             log.error("recover pending seckill reservations job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.payment.reconcile-interval-ms:60000}")
+    public void reconcilePayments() {
+        try {
+            int count = paymentReconcileService.reconcile(
+                    properties.getPayment().getReconcileBatch());
+            if (count > 0) {
+                log.warn("payment reconcile finished, anomalies={}", count);
+            }
+        } catch (Exception e) {
+            log.error("payment reconcile job failed", e);
         }
     }
 

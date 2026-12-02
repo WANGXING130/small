@@ -75,7 +75,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**78 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
+本地验证（2026-12-01）：**92 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖 mock 渠道建单、签名回调、重复回调幂等、错误签名与金额不一致；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
 
 手工：
 
@@ -120,7 +120,10 @@ node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --o
 | POST | `/api/v1/orders` | 普通下单，Header `X-User-Id`，body 含 `clientRequestId` |
 | GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |
 | POST | `/api/v1/orders/{orderNo}/cancel` | 取消普通订单并回补库存 |
-| POST | `/api/v1/orders/{orderNo}/pay` | mock 支付 |
+| POST | `/api/v1/orders/{orderNo}/pay` | 本地 mock 支付（不走支付单） |
+| POST | `/api/v1/payments` | 创建支付单（普通/秒杀订单） |
+| POST | `/api/v1/payments/callback/{channel}` | 渠道回调，HMAC 验签 |
+| GET | `/api/v1/payments/{payNo}` | 查询支付单 |
 | POST | `/api/v1/admin/inventory/stocks` | 种子/重置普通库存，重置需 `allowReset=true` |
 | GET | `/api/v1/admin/inventory/stocks/{skuId}` | 查询普通库存 |
 
@@ -154,6 +157,12 @@ seckill:
     recycle-interval-ms: 60000
     recycle-batch: 50
     recycle-grace-seconds: 1800
+  payment:
+    channel: mock
+    mock-secret: dev-pay-secret
+    callback-window-seconds: 300
+    reconcile-interval-ms: 60000
+    reconcile-batch: 200
   cancel:
     release-quota: true
 ```
@@ -169,14 +178,14 @@ seckill:
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 - 无 DLQ 消费者；无 auto-rollback。
 - 管理端无鉴权，`demo-setup` 仅 local profile。
-- 真实支付渠道/回调/对账尚未实现，当前为 mock 支付。
+- 支付已打通 mock 渠道 + 回调验签 + 对账报告；真实渠道、退款、对账自动修复仍未实现。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
 - 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款/对账边界仍需后续补齐。
 - 超时关单/回收 Job 为 Spring Scheduling 单实例，生产需 XXL-Job 分片/锁。
 
 ## 9. 下一步
 
-1. 支付服务/回调/对账；
+1. 接入真实支付渠道、退款与对账自动修复；
 2. 补 DB/state/库存对账修复；
 3. 生产环境评估锁 lease 与 DB 事务 p99；
 4. 网关鉴权/限流/签名、XXL-Job 化、微服务拆分。
@@ -185,6 +194,7 @@ seckill:
 
 - `docs/DCL版-实施说明.md`（当前秒杀链路）
 - `docs/普通下单与库存划拨-实施说明.md`（当前普通链路）
+- `docs/支付与对账-实施说明.md`（mock 支付、回调、对账）
 - `docs/方案A-实施说明.md`（历史）
 - `docs/秒杀商城系统设计文档.md`
 - `docs/P0-04-技术验证报告.md`

@@ -90,6 +90,14 @@ public class NormalOrderRepository {
                 + "WHERE order_no = ? AND status = 0 AND expire_time > NOW(3)", orderNo);
     }
 
+    /**
+     * 渠道支付成功回调用：只要订单仍待支付就置为已支付（过期由关单 Job 决定）。
+     */
+    public int markPaidByPayment(String orderNo) {
+        return jdbc.update("UPDATE oms_order SET status = 1, pay_time = NOW(3) "
+                + "WHERE order_no = ? AND status = 0", orderNo);
+    }
+
     public List<NormalOrder> findExpired(LocalDateTime now, int limit) {
         return jdbc.query("SELECT * FROM oms_order WHERE status = 0 AND expire_time <= ? "
                 + "ORDER BY expire_time LIMIT ?", ORDER_MAPPER, Timestamp.valueOf(now), limit);
