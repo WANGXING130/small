@@ -61,9 +61,9 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 
 普通商品、普通库存、普通订单暂以模块化单体切片落在同一服务/数据库：
 
-- `POST /api/v1/admin/inventory/stocks`：种子 SKU 与普通库存；
-- `POST /api/v1/orders`：本地事务 + 条件扣减 + `clientRequestId` 幂等；
-- `GET /api/v1/orders/{orderNo}`、`POST /cancel`、`POST /pay`（mock）；
+- `POST /api/v1/admin/inventory/stocks`：种子 SKU 与普通库存，已存在时必须显式 `allowReset=true`，且有待支付订单/未回收划拨时拒绝；
+- `POST /api/v1/orders`：本地事务 + 条件扣减 + `(userId, clientRequestId)` 幂等（V5），并发撞键后返回同一订单；同键但请求体（SKU+数量）不一致返回 1007；
+- `GET /api/v1/orders/{orderNo}`、`POST /cancel`、`POST /pay`（mock，校验 `expire_time`）；
 - 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；
 - 普通下单和秒杀共享商品主数据，但库存通过划拨隔离。
 
@@ -75,7 +75,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**51 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
+本地验证（2026-12-01）：**70 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
 
 手工：
 
@@ -98,6 +98,7 @@ node scripts/oversell-test.mjs http://localhost:8080 10 100
 node scripts/same-user-test.mjs http://localhost:8080
 node scripts/rebuy-test.mjs <activityId> <skuId> <userId>
 node scripts/normal-order-test.mjs
+node scripts/normal-order-idempotency-test.mjs
 # 需要 job 使用短回收周期/grace=0，见脚本注释
 node scripts/recycle-test.mjs
 
@@ -119,7 +120,7 @@ node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --o
 | GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |
 | POST | `/api/v1/orders/{orderNo}/cancel` | 取消普通订单并回补库存 |
 | POST | `/api/v1/orders/{orderNo}/pay` | mock 支付 |
-| POST | `/api/v1/admin/inventory/stocks` | 种子 SKU/普通库存 |
+| POST | `/api/v1/admin/inventory/stocks` | 种子/重置普通库存，重置需 `allowReset=true` |
 | GET | `/api/v1/admin/inventory/stocks/{skuId}` | 查询普通库存 |
 
 ## 7. 配置
@@ -169,7 +170,7 @@ seckill:
 - 管理端无鉴权，`demo-setup` 仅 local profile。
 - 真实支付渠道/回调/对账尚未实现，当前为 mock 支付。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
-- 秒杀库存回收默认在活动结束后 30 分钟执行；回收后迟到订单/退款的库存归属仍需对账修复。
+- 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款/对账边界仍需后续补齐。
 - 超时关单/回收 Job 为 Spring Scheduling 单实例，生产需 XXL-Job 分片/锁。
 
 ## 9. 下一步

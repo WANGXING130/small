@@ -12,7 +12,9 @@ import com.mall.trade.service.InventoryStockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -66,6 +68,12 @@ public class SeckillActivityAdminService {
             if (item.price() == null || item.price().signum() <= 0 || item.stock() == null || item.stock() <= 0) {
                 throw new BizException(ErrorCode.PARAM_ERROR, "SKU 价格或库存非法: " + item.skuId());
             }
+        }
+        // 与普通下单/回补统一按 skuId 升序划拨，避免多 SKU 并发加锁死锁
+        List<SkuItem> ordered = request.skus().stream()
+                .sorted(Comparator.comparingLong(SkuItem::skuId))
+                .toList();
+        for (SkuItem item : ordered) {
             // 从普通库存划拨到秒杀库存；库存不足会抛 STOCK_NOT_ENOUGH，事务整体回滚
             inventoryStockService.reserveForSeckill(activityId, item.skuId(), item.stock());
             skuRepository.insert(activityId, item.skuId(), item.price(), item.stock());

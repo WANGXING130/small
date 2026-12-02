@@ -3,6 +3,7 @@ package com.mall.seckill.core.service;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -35,6 +36,19 @@ public class SeckillStockRecycleService {
         this.redis = redis;
         this.keys = keys;
         this.properties = properties;
+    }
+
+    /**
+     * grace 应覆盖支付超时；即使不满足，findRecyclable 也会跳过有未支付订单的活动。
+     */
+    @PostConstruct
+    void checkRecycleWindow() {
+        long grace = properties.getJob().getRecycleGraceSeconds();
+        int payTimeout = properties.getOrder().getPayTimeoutSeconds();
+        if (grace <= payTimeout) {
+            log.warn("seckill.job.recycle-grace-seconds ({}) <= seckill.order.pay-timeout-seconds ({}); "
+                    + "recycle relies on the unpaid-order guard, please review config", grace, payTimeout);
+        }
     }
 
     public int recycleEnded() {

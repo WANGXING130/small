@@ -6,6 +6,7 @@ import com.mall.trade.api.dto.InventorySeedRequest;
 import com.mall.trade.entity.InvStock;
 import com.mall.trade.repository.InvStockFlowRepository;
 import com.mall.trade.repository.InvStockRepository;
+import com.mall.trade.repository.NormalOrderRepository;
 import com.mall.trade.repository.ProductSkuRepository;
 import com.mall.trade.repository.StockAllocationRepository;
 import org.springframework.stereotype.Service;
@@ -24,19 +25,43 @@ public class InventoryStockService {
     private final InvStockRepository stockRepository;
     private final InvStockFlowRepository flowRepository;
     private final StockAllocationRepository allocationRepository;
+    private final NormalOrderRepository normalOrderRepository;
 
     public InventoryStockService(ProductSkuRepository productSkuRepository,
                                  InvStockRepository stockRepository,
                                  InvStockFlowRepository flowRepository,
-                                 StockAllocationRepository allocationRepository) {
+                                 StockAllocationRepository allocationRepository,
+                                 NormalOrderRepository normalOrderRepository) {
         this.productSkuRepository = productSkuRepository;
         this.stockRepository = stockRepository;
         this.flowRepository = flowRepository;
         this.allocationRepository = allocationRepository;
+        this.normalOrderRepository = normalOrderRepository;
     }
 
+    /**
+     * 初始化/显式重置库存。已存在的库存必须在有在途业务时拒绝重置：
+     * - 待支付普通订单；
+     * - 仍被未回收秒杀活动占用的划拨库存。
+     */
     @Transactional
     public InvStock seed(InventorySeedRequest request) {
+        // 先锁库存行：拿到锁后再检查在途业务，检查与重置之间不会被并发扣减/划拨插入。
+        Optional<InvStock> existing = stockRepository.findForUpdate(request.skuId());
+        if (existing.isPresent()) {
+            if (!Boolean.TRUE.equals(request.allowReset())) {
+                throw new BizException(ErrorCode.PARAM_ERROR,
+                        "库存已存在；如确需重置请传 allowReset=true");
+            }
+            if (normalOrderRepository.existsActiveBySku(request.skuId())) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                        "存在待支付订单，禁止重置库存");
+            }
+            if (allocationRepository.existsUnrecycledBySku(request.skuId())) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                        "库存已划拨给未回收的秒杀活动，禁止重置");
+            }
+        }
         productSkuRepository.upsert(request.skuId(), request.name(), request.price());
         stockRepository.setStock(request.skuId(), request.stock());
         return stockRepository.find(request.skuId())

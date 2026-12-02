@@ -86,6 +86,9 @@ public class SeckillActivityRepository {
                 "SELECT DISTINCT a.id FROM seckill_activity a "
                         + "JOIN stock_allocation sa ON sa.activity_id = a.id AND sa.direction = 1 "
                         + "WHERE a.end_time <= ? AND a.stock_recycled = 0 AND a.status <> 4 "
+                        // 仍有未支付订单时不回收，避免关单回补到已清零的秒杀库存
+                        + "AND NOT EXISTS (SELECT 1 FROM seckill_order o "
+                        + "                WHERE o.activity_id = a.id AND o.status = 0) "
                         + "ORDER BY a.id LIMIT ?",
                 Long.class, Timestamp.valueOf(cutoff), limit);
     }

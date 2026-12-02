@@ -24,9 +24,12 @@ public class ProductSkuRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * 初始化 SKU：已存在时只更新名称/价格，不覆盖 status，避免把已下架商品重新上架。
+     */
     public void upsert(long skuId, String name, BigDecimal price) {
         jdbc.update("INSERT INTO product_sku(sku_id, name, price, status) VALUES (?, ?, ?, 1) "
-                        + "ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), status = 1",
+                        + "ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price)",
                 skuId, name, price);
     }
 

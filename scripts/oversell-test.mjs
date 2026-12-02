@@ -9,7 +9,8 @@
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
 const stock = Number(process.argv[3] || 10);
 const users = Number(process.argv[4] || 100);
-const skuId = Number(process.env.SKU_ID || 3001);
+// 每次运行使用独立 SKU，避免库存种子被重置保护拦截
+const skuId = Number(process.env.SKU_ID || (31000000 + Math.floor(Date.now() / 1000) % 1000000));
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(baseUrl + path, {

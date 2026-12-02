@@ -1,9 +1,8 @@
 package com.mall.seckill.core.service;
 
-import com.mall.seckill.core.entity.SeckillSku;
 import com.mall.seckill.core.entity.SeckillStock;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
-import com.mall.seckill.core.repository.SeckillSkuRepository;
+import com.mall.seckill.core.repository.SeckillOrderRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
 import com.mall.seckill.core.repository.StockFlowRepository;
 import com.mall.trade.entity.InvStock;
@@ -16,11 +15,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -34,9 +33,9 @@ class SeckillStockRecycleTxServiceTest {
     @Mock
     private SeckillActivityRepository activityRepository;
     @Mock
-    private SeckillSkuRepository skuRepository;
-    @Mock
     private SeckillStockRepository stockRepository;
+    @Mock
+    private SeckillOrderRepository orderRepository;
     @Mock
     private StockFlowRepository stockFlowRepository;
     @Mock
@@ -50,19 +49,16 @@ class SeckillStockRecycleTxServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SeckillStockRecycleTxService(activityRepository, skuRepository,
-                stockRepository, stockFlowRepository, allocationRepository,
+        service = new SeckillStockRecycleTxService(activityRepository, stockRepository,
+                orderRepository, stockFlowRepository, allocationRepository,
                 invStockRepository, invStockFlowRepository);
     }
 
     @Test
     void shouldRecycleRemainingStock() {
+        stubLockedStock(5);
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(false);
         when(activityRepository.markRecycled(ACTIVITY_ID)).thenReturn(1);
-        when(skuRepository.findByActivityId(ACTIVITY_ID))
-                .thenReturn(List.of(new SeckillSku(1L, ACTIVITY_ID, SKU_ID,
-                        new BigDecimal("9.90"), 10, 1, 1)));
-        when(stockRepository.findForUpdate(ACTIVITY_ID, SKU_ID))
-                .thenReturn(Optional.of(new SeckillStock(1L, ACTIVITY_ID, SKU_ID, 5, 5)));
         when(invStockRepository.restore(SKU_ID, 5)).thenReturn(1);
         when(invStockRepository.find(SKU_ID))
                 .thenReturn(Optional.of(new InvStock(SKU_ID, 1005, 0)));
@@ -80,28 +76,46 @@ class SeckillStockRecycleTxServiceTest {
 
     @Test
     void shouldSkipWhenAlreadyRecycled() {
+        stubLockedStock(5);
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(false);
         when(activityRepository.markRecycled(ACTIVITY_ID)).thenReturn(0);
 
         List<Long> skuIds = service.recycle(ACTIVITY_ID);
 
         assertThat(skuIds).isEmpty();
-        verifyNoInteractions(skuRepository, stockRepository, stockFlowRepository,
-                allocationRepository, invStockRepository, invStockFlowRepository);
+        verifyNoInteractions(invStockRepository, invStockFlowRepository,
+                allocationRepository, stockFlowRepository);
+    }
+
+    @Test
+    void shouldSkipWhenUnpaidOrderAppearsAfterScan() {
+        stubLockedStock(5);
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(true);
+
+        List<Long> skuIds = service.recycle(ACTIVITY_ID);
+
+        assertThat(skuIds).isEmpty();
+        verify(activityRepository, never()).markRecycled(ACTIVITY_ID);
+        verifyNoInteractions(invStockRepository, invStockFlowRepository,
+                allocationRepository, stockFlowRepository);
     }
 
     @Test
     void shouldNotRestoreWhenNoRemainingStock() {
+        stubLockedStock(0);
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(false);
         when(activityRepository.markRecycled(ACTIVITY_ID)).thenReturn(1);
-        when(skuRepository.findByActivityId(ACTIVITY_ID))
-                .thenReturn(List.of(new SeckillSku(1L, ACTIVITY_ID, SKU_ID,
-                        new BigDecimal("9.90"), 10, 1, 1)));
-        when(stockRepository.findForUpdate(ACTIVITY_ID, SKU_ID))
-                .thenReturn(Optional.of(new SeckillStock(1L, ACTIVITY_ID, SKU_ID, 0, 10)));
 
         List<Long> skuIds = service.recycle(ACTIVITY_ID);
 
         assertThat(skuIds).containsExactly(SKU_ID);
         verifyNoInteractions(invStockRepository, invStockFlowRepository,
                 allocationRepository, stockFlowRepository);
+    }
+
+    private void stubLockedStock(int remaining) {
+        when(stockRepository.findAllForUpdate(ACTIVITY_ID))
+                .thenReturn(List.of(new SeckillStock(1L, ACTIVITY_ID, SKU_ID,
+                        remaining, 10 - remaining)));
     }
 }

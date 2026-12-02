@@ -51,10 +51,22 @@ public class NormalOrderRepository {
                 + "VALUES (?, ?, ?, ?)", orderNo, skuId, quantity, unitPrice);
     }
 
-    public Optional<NormalOrder> findByClientRequestId(String clientRequestId) {
+    public Optional<NormalOrder> findByClientRequestId(long userId, String clientRequestId) {
         List<NormalOrder> list = jdbc.query(
-                "SELECT * FROM oms_order WHERE client_request_id = ?", ORDER_MAPPER, clientRequestId);
+                "SELECT * FROM oms_order WHERE user_id = ? AND client_request_id = ?",
+                ORDER_MAPPER, userId, clientRequestId);
         return list.stream().findFirst();
+    }
+
+    /**
+     * 该 SKU 是否存在待支付订单。
+     */
+    public boolean existsActiveBySku(long skuId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM oms_order o JOIN oms_order_item i ON i.order_no = o.order_no "
+                        + "WHERE i.sku_id = ? AND o.status = 0",
+                Integer.class, skuId);
+        return count != null && count > 0;
     }
 
     public Optional<NormalOrder> findByOrderNo(String orderNo) {
@@ -75,7 +87,7 @@ public class NormalOrderRepository {
 
     public int markPaid(String orderNo) {
         return jdbc.update("UPDATE oms_order SET status = 1, pay_time = NOW(3) "
-                + "WHERE order_no = ? AND status = 0", orderNo);
+                + "WHERE order_no = ? AND status = 0 AND expire_time > NOW(3)", orderNo);
     }
 
     public List<NormalOrder> findExpired(LocalDateTime now, int limit) {

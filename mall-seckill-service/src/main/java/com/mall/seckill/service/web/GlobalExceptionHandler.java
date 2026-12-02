@@ -5,6 +5,7 @@ import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -41,6 +42,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Result<Void>> handleBadRequest(Exception e) {
         return ResponseEntity.status(ErrorCode.PARAM_ERROR.getHttpStatus())
                 .body(Result.fail(ErrorCode.PARAM_ERROR, e.getMessage()));
+    }
+
+    /**
+     * 死锁/锁等待超时是并发下的可重试失败，返回 409 而不是 500。
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<Result<Void>> handleLockConflict(PessimisticLockingFailureException e) {
+        log.warn("database lock conflict, retryable: {}", e.getMessage());
+        return ResponseEntity.status(ErrorCode.CONCURRENT_CONFLICT.getHttpStatus())
+                .body(Result.fail(ErrorCode.CONCURRENT_CONFLICT,
+                        ErrorCode.CONCURRENT_CONFLICT.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

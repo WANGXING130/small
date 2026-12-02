@@ -22,10 +22,13 @@ public class InvStockRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * 仅初始化/显式重置时使用；不重置 locked_stock，避免掩盖在途占用。
+     */
     public void setStock(long skuId, int stock) {
         jdbc.update("INSERT INTO inv_stock(sku_id, available_stock, locked_stock, version) "
                         + "VALUES (?, ?, 0, 0) ON DUPLICATE KEY UPDATE available_stock = ?, "
-                        + "locked_stock = 0, version = version + 1",
+                        + "version = version + 1",
                 skuId, stock, stock);
     }
 
@@ -37,6 +40,17 @@ public class InvStockRepository {
     public Optional<InvStock> find(long skuId) {
         List<InvStock> list = jdbc.query(
                 "SELECT sku_id, available_stock, locked_stock FROM inv_stock WHERE sku_id = ?",
+                MAPPER, skuId);
+        return list.stream().findFirst();
+    }
+
+    /**
+     * 锁住库存行。seed 重置前必须先拿到该锁，才能与在途扣减/划拨串行化，
+     * 避免“检查时没有在途业务、写入时被并发扣减覆盖”。
+     */
+    public Optional<InvStock> findForUpdate(long skuId) {
+        List<InvStock> list = jdbc.query(
+                "SELECT sku_id, available_stock, locked_stock FROM inv_stock WHERE sku_id = ? FOR UPDATE",
                 MAPPER, skuId);
         return list.stream().findFirst();
     }

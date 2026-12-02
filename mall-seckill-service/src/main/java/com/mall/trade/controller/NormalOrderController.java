@@ -1,8 +1,11 @@
 package com.mall.trade.controller;
 
 import com.mall.common.api.Result;
+import com.mall.common.error.BizException;
+import com.mall.common.error.ErrorCode;
 import com.mall.trade.api.dto.CreateNormalOrderRequest;
 import com.mall.trade.api.dto.NormalOrderResponse;
+import com.mall.trade.exception.DuplicateClientRequestException;
 import com.mall.trade.service.NormalOrderService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +29,15 @@ public class NormalOrderController {
     @PostMapping
     public Result<NormalOrderResponse> create(@RequestHeader("X-User-Id") long userId,
                                               @Valid @RequestBody CreateNormalOrderRequest request) {
-        return Result.ok(orderService.create(userId, request));
+        try {
+            return Result.ok(orderService.create(userId, request));
+        } catch (DuplicateClientRequestException e) {
+            // 失败方事务已回滚；此处新连接读取胜出方已提交的订单，返回幂等结果
+            NormalOrderResponse existing = orderService
+                    .findByIdempotencyKey(userId, request.clientRequestId(), request.items())
+                    .orElseThrow(() -> new BizException(ErrorCode.SYSTEM_BUSY, "订单创建冲突，请重试"));
+            return Result.ok(existing);
+        }
     }
 
     @GetMapping("/{orderNo}")

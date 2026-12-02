@@ -12,6 +12,8 @@ public enum ErrorCode {
     ACTIVITY_NOT_OPEN(1003, "活动未开始或已结束", 409),
     TOKEN_INVALID(1004, "令牌无效或已过期", 403),
     REQUEST_TOO_FREQUENT(1006, "请求过于频繁", 429),
+    IDEMPOTENCY_CONFLICT(1007, "重复请求与原请求不一致", 409),
+    CONCURRENT_CONFLICT(1008, "并发冲突，请重试", 409),
 
     SOLD_OUT(2001, "已抢完", 200),
     ALREADY_BOUGHT(2002, "您已购买过该商品", 200),

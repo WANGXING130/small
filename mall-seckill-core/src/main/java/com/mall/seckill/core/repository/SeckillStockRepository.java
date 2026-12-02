@@ -68,6 +68,18 @@ public class SeckillStockRepository {
         return list.stream().findFirst();
     }
 
+    /**
+     * 回收事务的第一步：一次性锁住活动下所有库存行。
+     * 这样后续“是否还有未支付订单”的普通查询会建立在上锁之后的快照上，
+     * 不会漏掉等待锁期间已提交的新订单。
+     */
+    public List<SeckillStock> findAllForUpdate(long activityId) {
+        return jdbc.query(
+                "SELECT id, activity_id, sku_id, stock, sold FROM seckill_stock "
+                        + "WHERE activity_id = ? ORDER BY sku_id FOR UPDATE",
+                MAPPER, activityId);
+    }
+
     public int clearStock(long activityId, long skuId) {
         return jdbc.update("UPDATE seckill_stock SET stock = 0, version = version + 1 "
                 + "WHERE activity_id = ? AND sku_id = ?", activityId, skuId);

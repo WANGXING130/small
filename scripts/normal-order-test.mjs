@@ -7,7 +7,7 @@
 
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
 const userId = 1;
-const skuId = 4001;
+const skuId = 41000000 + Math.floor(Date.now() / 1000) % 1000000;
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(baseUrl + path, {

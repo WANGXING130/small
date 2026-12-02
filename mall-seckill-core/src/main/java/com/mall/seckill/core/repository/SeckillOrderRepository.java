@@ -96,6 +96,16 @@ public class SeckillOrderRepository {
                 + "WHERE order_no = ? AND status = 0", orderNo);
     }
 
+    /**
+     * 活动下是否仍有未支付订单，用于库存回收前在锁内做最终确认。
+     */
+    public boolean existsUnpaidByActivity(long activityId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM seckill_order WHERE activity_id = ? AND status = 0",
+                Integer.class, activityId);
+        return count != null && count > 0;
+    }
+
     public long countByActivity(long activityId) {
         Long count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM seckill_order WHERE activity_id = ?", Long.class, activityId);
