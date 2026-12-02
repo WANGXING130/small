@@ -39,4 +39,10 @@ public class SeckillAdminController {
         preheatService.preheat(activityId);
         return Result.ok(new PreheatResponse(activityId, "PREHEATED"));
     }
+
+    @PostMapping("/activities/{activityId}/cancel")
+    public Result<Void> cancel(@PathVariable long activityId) {
+        adminService.cancel(activityId);
+        return Result.ok();
+    }
 }

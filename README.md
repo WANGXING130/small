@@ -75,7 +75,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**70 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
+本地验证（2026-12-01）：**78 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
 
 手工：
 
@@ -115,6 +115,7 @@ node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --o
 | GET | `/api/v1/seckill/orders/result` | 结果，参数 `activityId`、`skuId` |
 | POST | `/api/v1/admin/seckill/activities` | 创建活动 |
 | POST | `/api/v1/admin/seckill/activities/{id}/preheat` | 预热 |
+| POST | `/api/v1/admin/seckill/activities/{id}/cancel` | 取消活动并释放剩余库存（有未支付订单时拒绝） |
 | POST | `/api/v1/admin/seckill/demo-setup` | 本地演示（仅 local） |
 | POST | `/api/v1/orders` | 普通下单，Header `X-User-Id`，body 含 `clientRequestId` |
 | GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |

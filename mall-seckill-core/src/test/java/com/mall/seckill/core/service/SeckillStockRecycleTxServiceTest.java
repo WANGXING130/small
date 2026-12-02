@@ -1,5 +1,8 @@
 package com.mall.seckill.core.service;
 
+import com.mall.common.error.BizException;
+import com.mall.common.error.ErrorCode;
+import com.mall.seckill.core.entity.SeckillActivity;
 import com.mall.seckill.core.entity.SeckillStock;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillOrderRepository;
@@ -15,10 +18,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -113,9 +118,83 @@ class SeckillStockRecycleTxServiceTest {
                 allocationRepository, stockFlowRepository);
     }
 
+    @Test
+    void shouldCancelAndReleaseStock() {
+        stubLockedStock(5);
+        when(activityRepository.findById(ACTIVITY_ID)).thenReturn(Optional.of(activity(2)));
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(false);
+        when(activityRepository.markCancelled(ACTIVITY_ID)).thenReturn(1);
+        when(invStockRepository.restore(SKU_ID, 5)).thenReturn(1);
+        when(invStockRepository.find(SKU_ID))
+                .thenReturn(Optional.of(new InvStock(SKU_ID, 1005, 0)));
+
+        List<Long> skuIds = service.cancel(ACTIVITY_ID);
+
+        assertThat(skuIds).containsExactly(SKU_ID);
+        verify(activityRepository).markCancelled(ACTIVITY_ID);
+        verify(invStockFlowRepository).insert(SKU_ID, "CANCEL:1001:2001", 3, 5, 1000, 1005,
+                "活动取消库存释放");
+        verify(allocationRepository).insert(ACTIVITY_ID, SKU_ID, "CANCEL:1001:2001", 2, 5);
+        verify(stockRepository).clearStock(ACTIVITY_ID, SKU_ID);
+    }
+
+    @Test
+    void shouldRejectCancelWhenUnpaidOrderExists() {
+        stubLockedStock(5);
+        when(activityRepository.findById(ACTIVITY_ID)).thenReturn(Optional.of(activity(2)));
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.cancel(ACTIVITY_ID))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_STATUS_ILLEGAL));
+        verify(activityRepository, never()).markCancelled(ACTIVITY_ID);
+        verifyNoInteractions(invStockRepository, invStockFlowRepository,
+                allocationRepository, stockFlowRepository);
+    }
+
+    @Test
+    void shouldNoopWhenAlreadyCancelled() {
+        stubLockedStock(5);
+        when(activityRepository.findById(ACTIVITY_ID)).thenReturn(Optional.of(activity(4)));
+
+        List<Long> skuIds = service.cancel(ACTIVITY_ID);
+
+        assertThat(skuIds).isEmpty();
+        verify(activityRepository, never()).markCancelled(ACTIVITY_ID);
+        verifyNoInteractions(invStockRepository, invStockFlowRepository,
+                allocationRepository, stockFlowRepository);
+    }
+
+    @Test
+    void shouldRejectCancelWhenActivityEnded() {
+        stubLockedStock(5);
+        when(activityRepository.findById(ACTIVITY_ID)).thenReturn(Optional.of(activity(3)));
+
+        assertThatThrownBy(() -> service.cancel(ACTIVITY_ID))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_ERROR));
+        verify(activityRepository, never()).markCancelled(ACTIVITY_ID);
+    }
+
+    @Test
+    void shouldRejectCancelWhenActivityMissing() {
+        stubLockedStock(5);
+        when(activityRepository.findById(ACTIVITY_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.cancel(ACTIVITY_ID))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACTIVITY_NOT_FOUND));
+    }
+
     private void stubLockedStock(int remaining) {
         when(stockRepository.findAllForUpdate(ACTIVITY_ID))
                 .thenReturn(List.of(new SeckillStock(1L, ACTIVITY_ID, SKU_ID,
                         remaining, 10 - remaining)));
+    }
+
+    private static SeckillActivity activity(int status) {
+        LocalDateTime now = LocalDateTime.now();
+        return new SeckillActivity(ACTIVITY_ID, "test", now.minusMinutes(1), now.plusMinutes(30),
+                status, 2, 900, true);
     }
 }

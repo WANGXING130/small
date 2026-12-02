@@ -8,6 +8,7 @@ import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
+import com.mall.trade.repository.ProductSkuRepository;
 import com.mall.trade.service.InventoryStockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,17 +29,23 @@ public class SeckillActivityAdminService {
     private final SeckillStockRepository stockRepository;
     private final SeckillProperties properties;
     private final InventoryStockService inventoryStockService;
+    private final ProductSkuRepository productSkuRepository;
+    private final SeckillStockRecycleService stockRecycleService;
 
     public SeckillActivityAdminService(SeckillActivityRepository activityRepository,
                                        SeckillSkuRepository skuRepository,
                                        SeckillStockRepository stockRepository,
                                        SeckillProperties properties,
-                                       InventoryStockService inventoryStockService) {
+                                       InventoryStockService inventoryStockService,
+                                       ProductSkuRepository productSkuRepository,
+                                       SeckillStockRecycleService stockRecycleService) {
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
         this.stockRepository = stockRepository;
         this.properties = properties;
         this.inventoryStockService = inventoryStockService;
+        this.productSkuRepository = productSkuRepository;
+        this.stockRecycleService = stockRecycleService;
     }
 
     @Transactional
@@ -68,6 +75,11 @@ public class SeckillActivityAdminService {
             if (item.price() == null || item.price().signum() <= 0 || item.stock() == null || item.stock() <= 0) {
                 throw new BizException(ErrorCode.PARAM_ERROR, "SKU 价格或库存非法: " + item.skuId());
             }
+            // 商品必须存在且上架，避免下架/缺失商品进入秒杀
+            productSkuRepository.findById(item.skuId())
+                    .filter(sku -> sku.status() == 1)
+                    .orElseThrow(() -> new BizException(ErrorCode.SKU_NOT_FOUND,
+                            "商品不存在或已下架: " + item.skuId()));
         }
         // 与普通下单/回补统一按 skuId 升序划拨，避免多 SKU 并发加锁死锁
         List<SkuItem> ordered = request.skus().stream()
@@ -80,5 +92,12 @@ public class SeckillActivityAdminService {
             stockRepository.insert(activityId, item.skuId(), item.stock());
         }
         return activityId;
+    }
+
+    /**
+     * 取消活动并立即释放剩余秒杀库存；有未支付订单时抛 409。
+     */
+    public void cancel(long activityId) {
+        stockRecycleService.cancel(activityId);
     }
 }

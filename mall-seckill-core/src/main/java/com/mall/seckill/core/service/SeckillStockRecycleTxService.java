@@ -2,6 +2,7 @@ package com.mall.seckill.core.service;
 
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
+import com.mall.seckill.core.entity.SeckillActivity;
 import com.mall.seckill.core.entity.SeckillStock;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillOrderRepository;
@@ -72,7 +73,40 @@ public class SeckillStockRecycleTxService {
         if (rows == 0) {
             return List.of();
         }
+        return releaseStock(activityId, lockedStocks, "RECYCLE", "秒杀库存回收", "活动结束库存回收");
+    }
 
+    /**
+     * 主动取消活动：待开始/进行中可用，释放剩余秒杀库存并标记已回收。
+     * 有未支付订单时拒绝，避免关单回补到已清零的秒杀库存。
+     *
+     * @return 需要清理 Redis key 的 skuId；空表示已是取消/回收状态
+     */
+    @Transactional
+    public List<Long> cancel(long activityId) {
+        List<SeckillStock> lockedStocks = stockRepository.findAllForUpdate(activityId);
+        SeckillActivity activity = activityRepository.findById(activityId)
+                .orElseThrow(() -> new BizException(ErrorCode.ACTIVITY_NOT_FOUND));
+
+        if (activity.status() == 4) {
+            return List.of();
+        }
+        if (activity.status() == 3) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "活动已结束，库存由回收 Job 处理");
+        }
+        if (orderRepository.existsUnpaidByActivity(activityId)) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "存在未支付订单，无法取消活动");
+        }
+
+        int rows = activityRepository.markCancelled(activityId);
+        if (rows == 0) {
+            return List.of();
+        }
+        return releaseStock(activityId, lockedStocks, "CANCEL", "活动取消库存释放", "活动取消库存释放");
+    }
+
+    private List<Long> releaseStock(long activityId, List<SeckillStock> lockedStocks,
+                                    String bizPrefix, String invRemark, String stockRemark) {
         List<Long> skuIds = new ArrayList<>();
         for (SeckillStock stock : lockedStocks) {
             long skuId = stock.skuId();
@@ -82,7 +116,7 @@ public class SeckillStockRecycleTxService {
                 continue;
             }
 
-            String bizNo = "RECYCLE:" + activityId + ":" + skuId;
+            String bizNo = bizPrefix + ":" + activityId + ":" + skuId;
             int restored = invStockRepository.restore(skuId, remaining);
             if (restored == 0) {
                 throw new BizException(ErrorCode.SKU_NOT_FOUND, "普通库存不存在: " + skuId);
@@ -92,11 +126,11 @@ public class SeckillStockRecycleTxService {
                             "inv stock missing after recycle: " + skuId));
 
             invStockFlowRepository.insert(skuId, bizNo, 3, remaining,
-                    invStock.availableStock() - remaining, invStock.availableStock(), "秒杀库存回收");
+                    invStock.availableStock() - remaining, invStock.availableStock(), invRemark);
             allocationRepository.insert(activityId, skuId, bizNo, 2, remaining);
             stockRepository.clearStock(activityId, skuId);
             stockFlowRepository.insert(activityId, skuId, bizNo, 4, remaining,
-                    remaining, 0, "活动结束库存回收");
+                    remaining, 0, stockRemark);
         }
         return skuIds;
     }

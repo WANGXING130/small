@@ -1,8 +1,10 @@
 package com.mall.seckill.core.service;
 
+import com.mall.seckill.core.entity.SeckillSku;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
+import com.mall.seckill.core.repository.SeckillSkuRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,17 +23,20 @@ public class SeckillStockRecycleService {
     private static final Logger log = LoggerFactory.getLogger(SeckillStockRecycleService.class);
 
     private final SeckillActivityRepository activityRepository;
+    private final SeckillSkuRepository skuRepository;
     private final SeckillStockRecycleTxService recycleTxService;
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
     private final SeckillProperties properties;
 
     public SeckillStockRecycleService(SeckillActivityRepository activityRepository,
+                                      SeckillSkuRepository skuRepository,
                                       SeckillStockRecycleTxService recycleTxService,
                                       StringRedisTemplate redis,
                                       SeckillKeyBuilder keys,
                                       SeckillProperties properties) {
         this.activityRepository = activityRepository;
+        this.skuRepository = skuRepository;
         this.recycleTxService = recycleTxService;
         this.redis = redis;
         this.keys = keys;
@@ -63,15 +68,7 @@ public class SeckillStockRecycleService {
                 if (skuIds.isEmpty()) {
                     continue;
                 }
-                for (Long skuId : skuIds) {
-                    // 先关状态入口，避免在途消费者在 stock key 删除后 markFailed 把库存 key 重建出来
-                    redis.delete(keys.stateKey(activityId, skuId));
-                    redis.delete(keys.pendingKey(activityId, skuId));
-                    redis.delete(keys.pendingRetryKey(activityId, skuId));
-                    redis.delete(keys.processedKey(activityId, skuId));
-                    redis.delete(keys.stockKey(activityId, skuId));
-                }
-                redis.delete(keys.activityKey(activityId));
+                cleanRedis(activityId, skuIds);
                 recycled++;
             } catch (RuntimeException e) {
                 log.error("recycle activity stock failed, retry next round. activityId={}",
@@ -79,5 +76,32 @@ public class SeckillStockRecycleService {
             }
         }
         return recycled;
+    }
+
+    /**
+     * 管理端主动取消活动：释放剩余库存并清理 Redis。
+     * 已取消/已回收时按 DB 中的 SKU 再清理一次，保证重试也能收敛。
+     */
+    public void cancel(long activityId) {
+        List<Long> skuIds = recycleTxService.cancel(activityId);
+        if (skuIds.isEmpty()) {
+            skuIds = skuRepository.findByActivityId(activityId).stream()
+                    .map(SeckillSku::skuId)
+                    .toList();
+        }
+        cleanRedis(activityId, skuIds);
+        log.info("activity cancelled and stock released. activityId={}, skus={}", activityId, skuIds);
+    }
+
+    private void cleanRedis(long activityId, List<Long> skuIds) {
+        for (Long skuId : skuIds) {
+            // 先关状态入口，避免在途消费者在 stock key 删除后 markFailed 把库存 key 重建出来
+            redis.delete(keys.stateKey(activityId, skuId));
+            redis.delete(keys.pendingKey(activityId, skuId));
+            redis.delete(keys.pendingRetryKey(activityId, skuId));
+            redis.delete(keys.processedKey(activityId, skuId));
+            redis.delete(keys.stockKey(activityId, skuId));
+        }
+        redis.delete(keys.activityKey(activityId));
     }
 }

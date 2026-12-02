@@ -17,6 +17,7 @@ public enum ErrorCode {
 
     SOLD_OUT(2001, "已抢完", 200),
     ALREADY_BOUGHT(2002, "您已购买过该商品", 200),
+    ACTIVITY_NOT_FOUND(2003, "活动不存在", 404),
     ACTIVITY_NOT_READY(2004, "活动未就绪", 503),
     SKU_NOT_FOUND(2005, "商品不存在或已下架", 404),
     STOCK_NOT_ENOUGH(2006, "库存不足", 409),

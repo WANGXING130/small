@@ -97,4 +97,13 @@ public class SeckillActivityRepository {
         return jdbc.update("UPDATE seckill_activity SET stock_recycled = 1, status = 3, "
                 + "recycled_at = NOW(3) WHERE id = ? AND stock_recycled = 0", activityId);
     }
+
+    /**
+     * 主动取消活动并标记库存已释放，仅允许待开始/进行中的活动。
+     */
+    public int markCancelled(long activityId) {
+        return jdbc.update("UPDATE seckill_activity SET status = 4, stock_recycled = 1, "
+                + "recycled_at = NOW(3) WHERE id = ? AND stock_recycled = 0 "
+                + "AND status IN (0, 1, 2)", activityId);
+    }
 }
