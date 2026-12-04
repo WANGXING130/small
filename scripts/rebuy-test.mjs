@@ -6,6 +6,8 @@
  * 用法：node scripts/rebuy-test.mjs <activityId> <skuId> <userId> [baseUrl]
  */
 
+import { adminBearer, bearer } from './auth.mjs';
+
 const activityId = Number(process.argv[2]);
 const skuId = Number(process.argv[3]);
 const userId = Number(process.argv[4]);
@@ -17,9 +19,10 @@ if (!activityId || !skuId || !userId) {
 }
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
+  const authorization = path.startsWith('/api/v1/admin/') ? adminBearer() : bearer(userId);
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId), ...headers },
+    headers: { 'Content-Type': 'application/json', Authorization: authorization, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

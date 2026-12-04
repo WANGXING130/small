@@ -5,6 +5,8 @@
  * 用法：node scripts/wait-result.mjs <activityId> <skuId> <userId> [baseUrl] [timeoutSeconds]
  */
 
+import { bearer } from './auth.mjs';
+
 const activityId = process.argv[2];
 const skuId = process.argv[3];
 const userId = process.argv[4];
@@ -24,7 +26,7 @@ async function main() {
   while (Date.now() < deadline) {
     const response = await fetch(
       `${baseUrl}/api/v1/seckill/orders/result?activityId=${activityId}&skuId=${skuId}`,
-      { headers: { 'X-User-Id': String(userId) } });
+      { headers: { Authorization: bearer(userId) } });
     last = await response.json();
     if (last.code !== 0) {
       throw new Error(`result query failed: ${JSON.stringify(last)}`);

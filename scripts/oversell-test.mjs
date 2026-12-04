@@ -6,6 +6,8 @@
  * 用法：node scripts/oversell-test.mjs [baseUrl] [stock] [users]
  */
 
+import { adminBearer, bearer } from './auth.mjs';
+
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
 const stock = Number(process.argv[3] || 10);
 const users = Number(process.argv[4] || 100);
@@ -13,9 +15,13 @@ const users = Number(process.argv[4] || 100);
 const skuId = Number(process.env.SKU_ID || (31000000 + Math.floor(Date.now() / 1000) % 1000000));
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
+  const requestHeaders = { 'Content-Type': 'application/json', ...headers };
+  if (path.startsWith('/api/v1/admin/')) {
+    requestHeaders.Authorization = adminBearer();
+  }
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: requestHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -69,7 +75,7 @@ async function main() {
     const userId = index + 1;
     const token = expectOk(await request('/api/v1/seckill/token', {
       method: 'POST',
-      headers: { 'X-User-Id': String(userId) },
+      headers: { Authorization: bearer(userId) },
       body: { activityId, skuId },
     }), `token user=${userId}`);
     return { userId, token: token.token };
@@ -79,7 +85,7 @@ async function main() {
   const attempts = await Promise.all(tokens.map(async ({ userId, token }) => {
     const response = await request('/api/v1/seckill/orders', {
       method: 'POST',
-      headers: { 'X-User-Id': String(userId) },
+      headers: { Authorization: bearer(userId) },
       body: { activityId, skuId, quantity: 1, token },
     });
     return { userId, code: response.code, status: response.data?.status, message: response.message };
@@ -103,7 +109,7 @@ async function main() {
       }
       const result = await request(
         `/api/v1/seckill/orders/result?activityId=${activityId}&skuId=${skuId}`,
-        { headers: { 'X-User-Id': String(userId) } });
+        { headers: { Authorization: bearer(userId) } });
       if (result.code === 0 && result.data.status !== 'PENDING') {
         settled.set(userId, result.data.status);
       }

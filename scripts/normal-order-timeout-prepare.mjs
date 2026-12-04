@@ -4,14 +4,17 @@
  * 之后把 expire_time 改到过去，等待 job 关单，再查询订单/库存。
  */
 
+import { adminBearer, bearer } from './auth.mjs';
+
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
 const userId = 1;
 const skuId = 42000000 + Math.floor(Date.now() / 1000) % 1000000;
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
+  const authorization = path.startsWith('/api/v1/admin/') ? adminBearer() : bearer(userId);
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId), ...headers },
+    headers: { 'Content-Type': 'application/json', Authorization: authorization, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

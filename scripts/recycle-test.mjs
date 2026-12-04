@@ -7,13 +7,19 @@
  *   --seckill.job.recycle-interval-ms=3000 --seckill.job.recycle-grace-seconds=0
  */
 
+import { adminBearer } from './auth.mjs';
+
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
 const skuId = 51000000 + Math.floor(Date.now() / 1000) % 1000000;
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
+  const requestHeaders = { 'Content-Type': 'application/json', ...headers };
+  if (path.startsWith('/api/v1/admin/')) {
+    requestHeaders.Authorization = adminBearer();
+  }
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: requestHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

@@ -37,9 +37,29 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 
 > 本机 3306 被占用时 Docker MySQL 映射到 **3307**，应用默认连接 3307。
 
-> 迁移已压缩为 `V1__init_schema.sql`（V2 为关单死信表）。从旧版本升级需重建数据库：
+> 迁移已压缩为 `V1__init_schema.sql`（V2 为关单死信表，V3 为登录用户表）。从旧版本升级需重建数据库：
 > `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
 > 否则 Flyway 会因历史版本文件缺失而校验失败。
+
+### 2.1 登录与鉴权
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"demo123"}'
+```
+
+返回 `token` 后，所有 `/api/**` 请求携带：
+
+```text
+Authorization: Bearer <token>
+```
+
+- 演示账号：`demo/demo123`（USER）、`admin/admin123`（ADMIN）；
+- `/api/v1/admin/**` 需要 ADMIN 角色，用户 token 访问返回 403；
+- 未登录或 token 无效返回 401；
+- 本地测试脚本通过 `scripts/auth.mjs` 按测试用户签发 token，真实客户端必须走登录接口；
+- `seckill.auth.jwt-secret` 至少 32 字节，生产环境用 `JWT_SECRET` 注入，脚本与服务需使用同一密钥。
 
 ## 3. DCL 模型
 
@@ -79,27 +99,37 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**122 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 7 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+本地验证（2026-12-01）：**130 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 7 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
 
 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp clean test`。
 
 手工：
 
 ```bash
-curl -s -X POST http://localhost:8080/api/v1/admin/seckill/demo-setup
+ADMIN_TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"admin123"}' | jq -r .data.token)
+USER_TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"demo123"}' | jq -r .data.token)
+
+curl -s -X POST http://localhost:8080/api/v1/admin/seckill/demo-setup \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
 curl -s -X POST http://localhost:8080/api/v1/seckill/token \
-  -H 'Content-Type: application/json' -H 'X-User-Id: 1' \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $USER_TOKEN" \
   -d '{"activityId":1,"skuId":2001}'
 curl -s -X POST http://localhost:8080/api/v1/seckill/orders \
-  -H 'Content-Type: application/json' -H 'X-User-Id: 1' \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $USER_TOKEN" \
   -d '{"activityId":1,"skuId":2001,"quantity":1,"token":"<token>"}'
 curl -s "http://localhost:8080/api/v1/seckill/orders/result?activityId=1&skuId=2001" \
-  -H 'X-User-Id: 1'
+  -H "Authorization: Bearer $USER_TOKEN"
 ```
 
 ## 5. 专项脚本
 
 ```bash
+node scripts/auth-test.mjs
+node scripts/rate-limit-test.mjs
 node scripts/oversell-test.mjs http://localhost:8080 10 100
 node scripts/same-user-test.mjs http://localhost:8080
 node scripts/rebuy-test.mjs <activityId> <skuId> <userId>
@@ -112,18 +142,24 @@ node scripts/cluster-validation.mjs
 node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --ops 100000
 ```
 
+> 脚本通过 `scripts/auth.mjs` 使用 `JWT_SECRET`（默认开发密钥）签发测试 token；如果服务启动时设置了 `JWT_SECRET`，运行脚本也要设置同一个值。
+
 ## 6. 接口
+
+所有 `/api/**` 接口（除登录外）都要求 `Authorization: Bearer <token>`。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/v1/seckill/token` | 令牌，Header `X-User-Id` |
-| POST | `/api/v1/seckill/orders` | 下单，Header `X-User-Id` |
+| POST | `/api/v1/auth/login` | 登录，返回 JWT |
+| GET | `/api/v1/auth/me` | 当前用户 |
+| POST | `/api/v1/seckill/token` | 秒杀动态令牌 |
+| POST | `/api/v1/seckill/orders` | 秒杀下单 |
 | GET | `/api/v1/seckill/orders/result` | 结果，参数 `activityId`、`skuId` |
 | POST | `/api/v1/admin/seckill/activities` | 创建活动 |
 | POST | `/api/v1/admin/seckill/activities/{id}/preheat` | 预热 |
 | POST | `/api/v1/admin/seckill/activities/{id}/cancel` | 取消活动并释放剩余库存（有未支付订单时拒绝） |
 | POST | `/api/v1/admin/seckill/demo-setup` | 本地演示（仅 local） |
-| POST | `/api/v1/orders` | 普通下单，Header `X-User-Id`，body 含 `clientRequestId` |
+| POST | `/api/v1/orders` | 普通下单，body 含 `clientRequestId` |
 | GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |
 | POST | `/api/v1/orders/{orderNo}/cancel` | 取消普通订单并回补库存 |
 | POST | `/api/v1/payments` | 创建支付单（普通/秒杀订单） |
@@ -144,6 +180,12 @@ seckill:
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
+  auth:
+    jwt-secret: ${JWT_SECRET:dev-secret-change-me-please-32-bytes!!}
+    token-ttl-seconds: 3600
+  rate-limit:
+    enabled: true
+    permits-per-second: 50
   state:
     retention-hours: 72
   lock:
@@ -203,7 +245,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
-- 管理端无鉴权，`demo-setup` 仅 local profile。
+- 已接入 JWT + USER/ADMIN 角色；演示账号仅用于本地，生产需替换密码与 `JWT_SECRET`；Actuator 端点当前对本地开放，生产需按网络策略收紧。
 - 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；退款成功只回补普通库存 `inv_stock`，不回补秒杀库存/资格；没有渠道回调、多 attempt、退款 outbox。
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
@@ -237,6 +279,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - `docs/XXL-Job与监控告警-实施说明.md`（调度双模式、指标、告警）
 - `docs/延迟关单-实施说明.md`（延迟消息主关单 + Job 兜底）
 - `docs/交易对账-实施说明.md`（交易/库存报告型对账）
+- `docs/鉴权与限流-实施说明.md`（JWT、角色、秒杀限流）
 - `docs/方案A-实施说明.md`（历史）
 - `docs/秒杀商城系统设计文档.md`
 - `docs/P0-04-技术验证报告.md`

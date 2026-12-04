@@ -10,6 +10,8 @@
  * 前置：service 已启动且已应用 V5。
  */
 
+import { adminBearer, bearer } from './auth.mjs';
+
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
 const user1 = 1;
 const user2 = 2;
@@ -18,8 +20,10 @@ const skuId = 43000000 + Math.floor(Date.now() / 1000) % 1000000;
 
 async function request(path, { method = 'GET', body, userId } = {}) {
   const headers = { 'Content-Type': 'application/json' };
-  if (userId !== undefined) {
-    headers['X-User-Id'] = String(userId);
+  if (path.startsWith('/api/v1/admin/')) {
+    headers.Authorization = adminBearer();
+  } else if (userId !== undefined) {
+    headers.Authorization = bearer(userId);
   }
   const response = await fetch(baseUrl + path, {
     method,

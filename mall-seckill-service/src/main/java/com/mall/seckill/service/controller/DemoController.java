@@ -19,6 +19,7 @@ import java.util.Map;
 
 /**
  * 仅 local profile 启用的演示入口：初始化普通库存，再创建并预热一个 100 库存的秒杀活动。
+ * 挂在 /api/v1/admin/** 下，需要 ADMIN token。
  */
 @RestController
 @RequestMapping("/api/v1/admin/seckill")

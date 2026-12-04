@@ -9,6 +9,7 @@ import com.mall.trade.api.dto.NormalOrderItemResponse;
 import com.mall.trade.api.dto.NormalOrderResponse;
 import com.mall.trade.exception.DuplicateClientRequestException;
 import com.mall.trade.service.NormalOrderService;
+import com.mall.seckill.service.auth.AuthUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +32,7 @@ class NormalOrderControllerTest {
     private static final long USER_ID = 1L;
     private static final long SKU_ID = 4001L;
     private static final String CLIENT_REQUEST_ID = "req-1";
+    private static final AuthUser USER = new AuthUser(USER_ID, "demo", "USER");
 
     @Mock
     private NormalOrderService orderService;
@@ -53,7 +55,7 @@ class NormalOrderControllerTest {
         when(orderService.findByIdempotencyKey(USER_ID, CLIENT_REQUEST_ID, request.items()))
                 .thenReturn(Optional.of(winner));
 
-        Result<NormalOrderResponse> result = controller.create(USER_ID, request);
+        Result<NormalOrderResponse> result = controller.create(USER, request);
 
         assertThat(result.code()).isZero();
         assertThat(result.data()).isEqualTo(winner);
@@ -67,7 +69,7 @@ class NormalOrderControllerTest {
         when(orderService.findByIdempotencyKey(USER_ID, CLIENT_REQUEST_ID, request.items()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> controller.create(USER_ID, request))
+        assertThatThrownBy(() -> controller.create(USER, request))
                 .isInstanceOfSatisfying(BizException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.SYSTEM_BUSY));
     }
