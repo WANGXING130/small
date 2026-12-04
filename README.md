@@ -79,7 +79,9 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**118 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 7 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+本地验证（2026-12-01）：**122 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 7 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+
+CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp clean test`。
 
 手工：
 
@@ -202,22 +204,32 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
 - 管理端无鉴权，`demo-setup` 仅 local profile。
-- 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；没有渠道回调、多 attempt、退款 outbox。
+- 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；退款成功只回补普通库存 `inv_stock`，不回补秒杀库存/资格；没有渠道回调、多 attempt、退款 outbox。
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
-- 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款/对账边界仍需后续补齐。
+- 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款直接回补普通库存，不参与活动库存回收。
 - 关单以 RocketMQ 定时消息为主、Job 兜底；消息丢失/消费者停机时最长约 6 分钟（5 分钟扫描间隔 + 60s grace）由 Job 关闭。
 - Job 支持 Spring Scheduling 与 XXL-Job 双模式；xxl-job-admin 未包含在本仓库，需要外部部署。
 - 监控已接入 Prometheus/Alertmanager，但 Alertmanager receiver 是占位 webhook，未接真实通知渠道。
 
-## 9. 下一步
+## 9. 核心不变量（修改核心链路前必读）
+
+- **库存归属**：秒杀库存由 `inv_stock` 划拨而来，不凭空生成；任何回补/回收都必须以 `(biz_no, biz_type)` 唯一流水作为幂等闸门。
+- **退款与库存解耦**：未支付关单/取消回补库存；已支付退款只回补 `inv_stock`，不回补 `seckill_stock`，不恢复秒杀购买资格。
+- **状态推进**：订单、支付、退款全部使用条件 UPDATE（CAS），禁止无条件覆盖；重复请求必须幂等返回。
+- **支付/关单竞态**：两者竞争 `status=0`，只有一方成功；支付前校验订单待支付，关单只处理仍待支付的订单。
+- **秒杀权威**：Redis 只是流量与状态闸门，DB 订单/库存是最终事实；Redis 状态缺失时以 DB 为准修复。
+- **消息语义**：延迟关单消息只携带 `orderNo`，消费者以 DB 为准；消费失败重投，耗尽进 DLQ；Job 始终兜底。
+- **退款回补顺序**：先锁库存行 → 写 `REFUND:<orderNo>:<skuId>` 流水 → 条件回补库存；流水冲突即幂等跳过。
+
+## 10. 下一步
 
 1. 按需扩展真实支付渠道、退款回调与账单对账；
 2. 补 DB/state/库存对账修复；
 3. 生产环境评估锁 lease 与 DB 事务 p99；
 4. 网关鉴权/限流/签名、XXL-Job 化、微服务拆分。
 
-## 10. 相关文档
+## 11. 相关文档
 
 - `docs/DCL版-实施说明.md`（当前秒杀链路）
 - `docs/普通下单与库存划拨-实施说明.md`（当前普通链路）

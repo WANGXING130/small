@@ -10,6 +10,7 @@ import com.mall.payment.entity.PayRefund;
 import com.mall.payment.entity.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
+import com.mall.trade.service.RefundStockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,13 +50,15 @@ class PaymentServiceTest {
     private PayNoGenerator payNoGenerator;
     @Mock
     private RefundNoGenerator refundNoGenerator;
+    @Mock
+    private RefundStockService refundStockService;
 
     private PaymentService service;
 
     @BeforeEach
     void setUp() {
         service = new PaymentService(payOrderRepository, payRefundRepository, orderGateway,
-                payNoGenerator, refundNoGenerator);
+                payNoGenerator, refundNoGenerator, refundStockService);
     }
 
     @Test
@@ -153,6 +156,7 @@ class PaymentServiceTest {
 
         assertThat(response.refundNo()).isEqualTo("R-1");
         assertThat(response.status()).isEqualTo("SUCCESS");
+        verify(refundStockService).restore(1, ORDER_NO);
         verify(payRefundRepository).insert("R-1", PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "test");
     }
 
@@ -165,6 +169,7 @@ class PaymentServiceTest {
 
         assertThat(response.refundNo()).isEqualTo("R-1");
         verify(payOrderRepository, never()).markRefunded(anyString());
+        verify(refundStockService, never()).restore(anyInt(), anyString());
     }
 
     @Test

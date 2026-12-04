@@ -11,6 +11,7 @@ import com.mall.payment.entity.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
 import com.mall.seckill.api.enums.OrderStatus;
+import com.mall.trade.service.RefundStockService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -39,17 +40,20 @@ public class PaymentService {
     private final PaymentOrderGateway orderGateway;
     private final PayNoGenerator payNoGenerator;
     private final RefundNoGenerator refundNoGenerator;
+    private final RefundStockService refundStockService;
 
     public PaymentService(PayOrderRepository payOrderRepository,
                           PayRefundRepository payRefundRepository,
                           PaymentOrderGateway orderGateway,
                           PayNoGenerator payNoGenerator,
-                          RefundNoGenerator refundNoGenerator) {
+                          RefundNoGenerator refundNoGenerator,
+                          RefundStockService refundStockService) {
         this.payOrderRepository = payOrderRepository;
         this.payRefundRepository = payRefundRepository;
         this.orderGateway = orderGateway;
         this.payNoGenerator = payNoGenerator;
         this.refundNoGenerator = refundNoGenerator;
+        this.refundStockService = refundStockService;
     }
 
     @Transactional
@@ -170,6 +174,9 @@ public class PaymentService {
         }
         if (!orderGateway.markRefunded(pay.bizType(), pay.orderNo())) {
             log.warn("refund succeeded but business order not refundable. orderNo={}", pay.orderNo());
+        } else {
+            // 已支付退款只回补普通库存，不把商品放回秒杀池；失败会连同退款一起回滚
+            refundStockService.restore(pay.bizType(), pay.orderNo());
         }
 
         String refundNo = refundNoGenerator.next();
