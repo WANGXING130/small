@@ -1,5 +1,6 @@
 package com.mall.seckill.core.service;
 
+import com.mall.close.event.OrderCreatedEvent;
 import com.mall.seckill.core.entity.SeckillActivity;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillSku;
@@ -13,6 +14,7 @@ import com.mall.seckill.core.repository.SeckillOrderRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
 import com.mall.seckill.core.repository.StockFlowRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +35,7 @@ public class SeckillOrderTxService {
     private final StockFlowRepository flowRepository;
     private final OrderNoGenerator orderNoGenerator;
     private final SeckillProperties properties;
+    private final ApplicationEventPublisher eventPublisher;
 
     public SeckillOrderTxService(SeckillActivityRepository activityRepository,
                                  SeckillSkuRepository skuRepository,
@@ -40,7 +43,8 @@ public class SeckillOrderTxService {
                                  SeckillOrderRepository orderRepository,
                                  StockFlowRepository flowRepository,
                                  OrderNoGenerator orderNoGenerator,
-                                 SeckillProperties properties) {
+                                 SeckillProperties properties,
+                                 ApplicationEventPublisher eventPublisher) {
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
         this.stockRepository = stockRepository;
@@ -48,6 +52,7 @@ public class SeckillOrderTxService {
         this.flowRepository = flowRepository;
         this.orderNoGenerator = orderNoGenerator;
         this.properties = properties;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -89,6 +94,9 @@ public class SeckillOrderTxService {
 
         flowRepository.insert(message.activityId(), message.skuId(), message.attempt(), 1, quantity,
                 stockAfter.stock() + quantity, stockAfter.stock(), "秒杀下单扣减");
+
+        eventPublisher.publishEvent(new OrderCreatedEvent(orderNo,
+                OrderCreatedEvent.BIZ_SECKILL, expireTime));
 
         return new SeckillOrder(0L, orderNo, message.attempt(), message.activityId(), message.skuId(),
                 message.userId(), quantity, sku.seckillPrice(), payAmount, 0, expireTime);

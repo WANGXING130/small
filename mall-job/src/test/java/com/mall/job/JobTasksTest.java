@@ -1,0 +1,94 @@
+package com.mall.job;
+
+import com.mall.payment.entity.PaymentReconcileResult;
+import com.mall.payment.service.PaymentReconcileService;
+import com.mall.seckill.core.entity.TradeReconcileResult;
+import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.seckill.core.service.SeckillCancelService;
+import com.mall.seckill.core.service.SeckillPendingRecoveryService;
+import com.mall.seckill.core.service.SeckillStockRecycleService;
+import com.mall.seckill.core.service.TradeReconcileService;
+import com.mall.trade.service.NormalOrderTimeoutService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class JobTasksTest {
+
+    @Mock
+    private SeckillCancelService cancelService;
+    @Mock
+    private NormalOrderTimeoutService normalOrderTimeoutService;
+    @Mock
+    private SeckillStockRecycleService stockRecycleService;
+    @Mock
+    private SeckillPendingRecoveryService pendingRecoveryService;
+    @Mock
+    private PaymentReconcileService paymentReconcileService;
+    @Mock
+    private TradeReconcileService tradeReconcileService;
+
+    private final SeckillProperties properties = new SeckillProperties();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private JobTasks tasks;
+
+    @BeforeEach
+    void setUp() {
+        tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
+                pendingRecoveryService, paymentReconcileService,
+                tradeReconcileService, properties, registry);
+    }
+
+    @Test
+    void shouldRecordSuccessAndEventMetrics() {
+        when(cancelService.cancelExpired(properties.getJob().getCloseBatch(),
+                    properties.getClose().getFallbackGraceSeconds())).thenReturn(3);
+
+        int count = tasks.closeSeckillOrders();
+
+        assertThat(count).isEqualTo(3);
+        assertThat(registry.find("seckill_job_runs_total")
+                .tags("job", "seckill-close", "result", "success").counter().count())
+                .isEqualTo(1.0);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "seckill_closed").counter().count())
+                .isEqualTo(3.0);
+    }
+
+    @Test
+    void shouldRecordErrorWhenTaskFails() {
+        when(cancelService.cancelExpired(properties.getJob().getCloseBatch(),
+                    properties.getClose().getFallbackGraceSeconds()))
+                .thenThrow(new IllegalStateException("boom"));
+
+        assertThatThrownBy(tasks::closeSeckillOrders).isInstanceOf(IllegalStateException.class);
+
+        assertThat(registry.find("seckill_job_runs_total")
+                .tags("job", "seckill-close", "result", "error").counter().count())
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    void shouldRecordReconcileMetrics() {
+        when(paymentReconcileService.reconcile(properties.getPayment().getReconcileBatch()))
+                .thenReturn(new PaymentReconcileResult(2, 1, 1));
+        when(tradeReconcileService.reconcile(properties.getJob().getTradeReconcileBatch()))
+                .thenReturn(new TradeReconcileResult(5, 2));
+
+        assertThat(tasks.reconcilePayments().anomalies()).isEqualTo(2);
+        assertThat(tasks.reconcileTrade().anomalies()).isEqualTo(2);
+
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "payment_anomaly").counter().count()).isEqualTo(2.0);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "trade_anomaly").counter().count()).isEqualTo(2.0);
+    }
+}

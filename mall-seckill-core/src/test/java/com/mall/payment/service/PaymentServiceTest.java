@@ -1,26 +1,23 @@
 package com.mall.payment.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.payment.api.dto.CreatePaymentRequest;
 import com.mall.payment.api.dto.PaymentResponse;
-import com.mall.payment.channel.PaymentChannel;
-import com.mall.payment.channel.PaymentIntent;
+import com.mall.payment.api.dto.RefundResponse;
 import com.mall.payment.entity.PayOrder;
+import com.mall.payment.entity.PayRefund;
 import com.mall.payment.entity.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.payment.repository.PayRefundRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,8 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -46,22 +42,20 @@ class PaymentServiceTest {
     @Mock
     private PayOrderRepository payOrderRepository;
     @Mock
+    private PayRefundRepository payRefundRepository;
+    @Mock
     private PaymentOrderGateway orderGateway;
     @Mock
     private PayNoGenerator payNoGenerator;
     @Mock
-    private PaymentChannel channel;
+    private RefundNoGenerator refundNoGenerator;
 
-    private final SeckillProperties properties = new SeckillProperties();
     private PaymentService service;
 
     @BeforeEach
     void setUp() {
-        when(channel.name()).thenReturn("mock");
-        service = new PaymentService(properties, payOrderRepository, orderGateway, payNoGenerator,
-                new ObjectMapper(), List.of(channel));
-        lenient().when(channel.create(PAY_NO, ORDER_NO, AMOUNT))
-                .thenReturn(new PaymentIntent("mock://pay/" + PAY_NO, "MOCK-" + PAY_NO));
+        service = new PaymentService(payOrderRepository, payRefundRepository, orderGateway,
+                payNoGenerator, refundNoGenerator);
     }
 
     @Test
@@ -74,12 +68,11 @@ class PaymentServiceTest {
 
         assertThat(response.payNo()).isEqualTo(PAY_NO);
         assertThat(response.status()).isEqualTo("PENDING");
-        assertThat(response.payUrl()).isEqualTo("mock://pay/" + PAY_NO);
-        verify(payOrderRepository).insert(PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "mock");
+        verify(payOrderRepository).insert(PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT);
     }
 
     @Test
-    void shouldReturnExistingPendingPayment() {
+    void shouldReturnExistingPayment() {
         when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(0, future())));
         when(payOrderRepository.findByBizOrder(1, ORDER_NO)).thenReturn(Optional.of(pay(0)));
 
@@ -87,12 +80,13 @@ class PaymentServiceTest {
 
         assertThat(response.payNo()).isEqualTo(PAY_NO);
         verify(payOrderRepository, never()).insert(anyString(), anyInt(), anyString(),
-                anyLong(), any(), anyString());
+                anyLong(), any());
     }
 
     @Test
     void shouldRejectExpiredOrder() {
-        when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(0, LocalDateTime.now().minusMinutes(1))));
+        when(orderGateway.find(ORDER_NO))
+                .thenReturn(Optional.of(order(0, LocalDateTime.now().minusMinutes(1))));
 
         assertThatThrownBy(() -> service.create(USER_ID, new CreatePaymentRequest(ORDER_NO)))
                 .isInstanceOfSatisfying(BizException.class,
@@ -100,74 +94,76 @@ class PaymentServiceTest {
     }
 
     @Test
-    void shouldRecoverFromConcurrentInsert() {
+    void shouldPayPendingOrder() {
+        when(payOrderRepository.findByPayNo(PAY_NO))
+                .thenReturn(Optional.of(pay(0)), Optional.of(pay(1)));
         when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(0, future())));
-        when(payOrderRepository.findByBizOrder(1, ORDER_NO))
-                .thenReturn(Optional.empty(), Optional.of(pay(0)));
-        when(payNoGenerator.next()).thenReturn(PAY_NO);
-        doThrow(new DuplicateKeyException("dup")).when(payOrderRepository)
-                .insert(PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "mock");
-
-        PaymentResponse response = service.create(USER_ID, new CreatePaymentRequest(ORDER_NO));
-
-        assertThat(response.payNo()).isEqualTo(PAY_NO);
-    }
-
-    @Test
-    void shouldMarkOrderPaidOnCallback() {
-        String body = callbackBody(PAY_NO, "T-1", AMOUNT, "SUCCESS", System.currentTimeMillis());
-        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(0)));
-        when(payOrderRepository.markPaid(PAY_NO, "T-1")).thenReturn(1);
         when(orderGateway.markPaid(1, ORDER_NO)).thenReturn(true);
+        when(payOrderRepository.markPaid(PAY_NO)).thenReturn(1);
 
-        service.handleCallback("mock", body, "sig");
+        PaymentResponse response = service.pay(USER_ID, PAY_NO);
 
-        verify(payOrderRepository).markPaid(PAY_NO, "T-1");
+        assertThat(response.status()).isEqualTo("PAID");
         verify(orderGateway).markPaid(1, ORDER_NO);
+        verify(payOrderRepository).markPaid(PAY_NO);
     }
 
     @Test
-    void shouldIgnoreDuplicateCallback() {
-        String body = callbackBody(PAY_NO, "T-1", AMOUNT, "SUCCESS", System.currentTimeMillis());
+    void shouldReturnPaidPaymentIdempotently() {
         when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(1)));
 
-        service.handleCallback("mock", body, "sig");
+        PaymentResponse response = service.pay(USER_ID, PAY_NO);
 
-        verify(payOrderRepository, never()).markPaid(anyString(), anyString());
+        assertThat(response.status()).isEqualTo("PAID");
+        verify(orderGateway, never()).markPaid(anyInt(), anyString());
     }
 
     @Test
-    void shouldRejectAmountMismatch() {
-        String body = callbackBody(PAY_NO, "T-1", new BigDecimal("9.99"), "SUCCESS",
-                System.currentTimeMillis());
+    void shouldRejectPayWhenOrderClosed() {
         when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(0)));
+        when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(2, future())));
 
-        assertThatThrownBy(() -> service.handleCallback("mock", body, "sig"))
+        assertThatThrownBy(() -> service.pay(USER_ID, PAY_NO))
                 .isInstanceOfSatisfying(BizException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_AMOUNT_MISMATCH));
-        verify(payOrderRepository, never()).markPaid(anyString(), anyString());
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_STATUS_ILLEGAL));
+        verify(payOrderRepository, never()).markPaid(anyString());
     }
 
     @Test
-    void shouldRejectStaleCallbackTimestamp() {
-        String body = callbackBody(PAY_NO, "T-1", AMOUNT, "SUCCESS",
-                System.currentTimeMillis() - 3600_000L);
+    void shouldRefundPaidPayment() {
+        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(1)));
+        when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
+        when(payOrderRepository.markRefunded(PAY_NO)).thenReturn(1);
+        when(orderGateway.markRefunded(1, ORDER_NO)).thenReturn(true);
+        when(refundNoGenerator.next()).thenReturn("R-1");
 
-        assertThatThrownBy(() -> service.handleCallback("mock", body, "sig"))
-                .isInstanceOfSatisfying(BizException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.SIGN_INVALID));
+        RefundResponse response = service.refund(USER_ID, PAY_NO, "test");
+
+        assertThat(response.refundNo()).isEqualTo("R-1");
+        assertThat(response.status()).isEqualTo("SUCCESS");
+        verify(payRefundRepository).insert("R-1", PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "test");
     }
 
     @Test
-    void shouldKeepPaymentPaidWhenOrderClosed() {
-        String body = callbackBody(PAY_NO, "T-1", AMOUNT, "SUCCESS", System.currentTimeMillis());
+    void shouldReturnExistingRefundIdempotently() {
+        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(4)));
+        when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(refund()));
+
+        RefundResponse response = service.refund(USER_ID, PAY_NO, "again");
+
+        assertThat(response.refundNo()).isEqualTo("R-1");
+        verify(payOrderRepository, never()).markRefunded(anyString());
+    }
+
+    @Test
+    void shouldRejectRefundForUnpaidPayment() {
         when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(0)));
-        when(payOrderRepository.markPaid(PAY_NO, "T-1")).thenReturn(1);
-        when(orderGateway.markPaid(1, ORDER_NO)).thenReturn(false);
+        when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
 
-        service.handleCallback("mock", body, "sig");
-
-        verify(payOrderRepository).markPaid(PAY_NO, "T-1");
+        assertThatThrownBy(() -> service.refund(USER_ID, PAY_NO, "x"))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_STATUS_ILLEGAL));
+        verify(payOrderRepository, never()).markRefunded(anyString());
     }
 
     private static PayableOrder order(int status, LocalDateTime expireTime) {
@@ -175,18 +171,16 @@ class PaymentServiceTest {
     }
 
     private static PayOrder pay(int status) {
-        return new PayOrder(1L, PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "mock", status,
-                status == 1 ? "MOCK-" + PAY_NO : null, null, LocalDateTime.now());
+        return new PayOrder(1L, PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, status,
+                status == 1 ? LocalDateTime.now() : null, LocalDateTime.now());
+    }
+
+    private static PayRefund refund() {
+        return new PayRefund(1L, "R-1", PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "test", 1,
+                LocalDateTime.now());
     }
 
     private static LocalDateTime future() {
         return LocalDateTime.now().plusMinutes(15);
-    }
-
-    private static String callbackBody(String payNo, String txnNo, BigDecimal amount,
-                                       String status, long timestamp) {
-        return "{\"payNo\":\"" + payNo + "\",\"channelTxnNo\":\"" + txnNo + "\","
-                + "\"amount\":" + amount.toPlainString() + ",\"status\":\"" + status + "\","
-                + "\"timestamp\":" + timestamp + "}";
     }
 }

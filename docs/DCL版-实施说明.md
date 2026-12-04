@@ -131,11 +131,14 @@ stock/state/processed/pending 共用 `{aid:skuId}` 同槽，保证在同一个 L
 
 ## 7. 关单
 
-- 扫描过期未支付订单；
+主链路：下单事务提交后向 `ORDER_CLOSE_SECKILL` 发送定时消息（延迟 = `expire_time - now`），由独立 consumer group 消费：
+
 - 获取同一把用户+SKU 锁（与消费者共用）；
 - DB CAS 取消 + DB 库存回补 + 流水；
 - Redis `SUCCESS:orderNo` 或 `PENDING:<attempt>` → `CANCELLED:orderNo` + 库存回补 + `ZREM pending`；
-- 拿不到锁则跳过，下一轮再试。
+- 拿不到锁返回 RETRY，消费失败重投，重试耗尽进入 DLQ 并落 `order_close_dead`。
+
+兜底：Job 每 5 分钟扫描“过期超过 60s 仍未关闭”的订单，复用同一套 `SeckillCancelService.cancelOne`；消息丢失/消费者停机时最长约 5 分钟收敛。详见 [延迟关单-实施说明](延迟关单-实施说明.md)。
 
 ---
 
@@ -181,7 +184,7 @@ seckill:
 
 ## 10. 本地验证（2026-12-01）
 
-- `mvn test`：**92 个单元测试通过**；
+- `mvn test`：**110 个单元测试通过**；
 - 真实 Redis 上验证修复 Lua 五个分支：缺失态回补、重复执行不重复回补、state 已存在跳过、补写 `SUCCESS`、stock key 缺失返回 2 不重建；
 - **消息丢失恢复演练**：停 broker → 下单返回 PENDING（DB 0 单、stock−1、pending 成员在）→ 启动 broker → Job 重投 → 消费者建单 → SUCCESS（实测约 19s）；终态后 pending/retry 清空、processed Set 命中；
 - 回归：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）通过；普通下单/超时关单/库存回收未改动。

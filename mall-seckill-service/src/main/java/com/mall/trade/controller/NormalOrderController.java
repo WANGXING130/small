@@ -51,10 +51,4 @@ public class NormalOrderController {
                                               @PathVariable String orderNo) {
         return Result.ok(orderService.cancel(userId, orderNo));
     }
-
-    @PostMapping("/{orderNo}/pay")
-    public Result<NormalOrderResponse> pay(@RequestHeader("X-User-Id") long userId,
-                                           @PathVariable String orderNo) {
-        return Result.ok(orderService.pay(userId, orderNo));
-    }
 }

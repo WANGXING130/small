@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+  - job_name: seckill-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['host.docker.internal:8080']
+
+  - job_name: mall-job
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['host.docker.internal:18081']
+
+  - job_name: mall-consumer
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['host.docker.internal:18082']

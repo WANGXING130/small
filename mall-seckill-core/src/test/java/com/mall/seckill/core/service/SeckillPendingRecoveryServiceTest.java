@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -88,11 +89,30 @@ class SeckillPendingRecoveryServiceTest {
                 activityGuard, properties);
         lenient().when(redis.opsForZSet()).thenReturn(zSetOps);
         lenient().when(redis.opsForHash()).thenReturn(hashOps);
-        lenient().when(activityRepository.findCompensatable(any(LocalDateTime.class)))
+        lenient().when(activityRepository.findCompensatableAfter(any(LocalDateTime.class), anyLong(), anyInt()))
                 .thenReturn(List.of(activity()));
         lenient().when(skuRepository.findByActivityId(ACTIVITY_ID)).thenReturn(List.of(sku()));
         lenient().when(zSetOps.rangeByScore(eq(PENDING_KEY), anyDouble(), anyDouble(),
                 anyLong(), anyLong())).thenReturn(Set.of(MEMBER));
+    }
+
+    @Test
+    void shouldAdvanceActivityCursorBetweenRounds() {
+        properties.getPending().setBatch(1);
+        SeckillActivity first = activity();
+        SeckillActivity second = activityWithId(2002L);
+        when(activityRepository.findCompensatableAfter(any(LocalDateTime.class), eq(0L), eq(1)))
+                .thenReturn(List.of(first));
+        when(activityRepository.findCompensatableAfter(any(LocalDateTime.class), eq(1001L), eq(1)))
+                .thenReturn(List.of(second));
+        when(skuRepository.findByActivityId(2002L)).thenReturn(List.of(skuForActivity(2002L)));
+        when(zSetOps.rangeByScore(anyString(), anyDouble(), anyDouble(), anyLong(), anyLong()))
+                .thenReturn(Set.of());
+
+        service.recover(10);
+        service.recover(10);
+
+        verify(activityRepository).findCompensatableAfter(any(LocalDateTime.class), eq(1001L), eq(1));
     }
 
     @Test
@@ -204,13 +224,21 @@ class SeckillPendingRecoveryServiceTest {
     }
 
     private static SeckillActivity activity() {
+        return activityWithId(ACTIVITY_ID);
+    }
+
+    private static SeckillActivity activityWithId(long activityId) {
         LocalDateTime now = LocalDateTime.now();
-        return new SeckillActivity(ACTIVITY_ID, "test", now.minusMinutes(1), now.plusMinutes(30),
+        return new SeckillActivity(activityId, "test", now.minusMinutes(1), now.plusMinutes(30),
                 2, 2, 900, true);
     }
 
     private static SeckillSku sku() {
         return new SeckillSku(1L, ACTIVITY_ID, SKU_ID, new BigDecimal("9.90"), 100, 1, 1);
+    }
+
+    private static SeckillSku skuForActivity(long activityId) {
+        return new SeckillSku(2L, activityId, SKU_ID, new BigDecimal("9.90"), 100, 1, 1);
     }
 
     private static SeckillOrder order(int status) {

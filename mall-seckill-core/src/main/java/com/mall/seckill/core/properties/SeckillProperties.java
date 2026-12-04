@@ -17,6 +17,7 @@ public class SeckillProperties {
     private Lock lock = new Lock();
     private Pending pending = new Pending();
     private Payment payment = new Payment();
+    private Close close = new Close();
 
     public Mq getMq() {
         return mq;
@@ -88,6 +89,14 @@ public class SeckillProperties {
 
     public void setPayment(Payment payment) {
         this.payment = payment;
+    }
+
+    public Close getClose() {
+        return close;
+    }
+
+    public void setClose(Close close) {
+        this.close = close;
     }
 
     public static class Mq {
@@ -181,6 +190,11 @@ public class SeckillProperties {
     }
 
     public static class Job {
+        /**
+         * scheduling：Spring @Scheduled（默认，本地单实例）；xxl：XXL-Job 执行器。
+         */
+        private String mode = "scheduling";
+        private Xxl xxl = new Xxl();
         private long closeIntervalMs = 30000;
         private int closeBatch = 200;
         private long normalCloseIntervalMs = 30000;
@@ -188,6 +202,24 @@ public class SeckillProperties {
         private long recycleIntervalMs = 60000;
         private int recycleBatch = 50;
         private int recycleGraceSeconds = 1800;
+        private long tradeReconcileIntervalMs = 60000;
+        private int tradeReconcileBatch = 50;
+
+        public String getMode() {
+            return mode;
+        }
+
+        public void setMode(String mode) {
+            this.mode = mode;
+        }
+
+        public Xxl getXxl() {
+            return xxl;
+        }
+
+        public void setXxl(Xxl xxl) {
+            this.xxl = xxl;
+        }
 
         public long getCloseIntervalMs() {
             return closeIntervalMs;
@@ -244,6 +276,97 @@ public class SeckillProperties {
         public void setRecycleGraceSeconds(int recycleGraceSeconds) {
             this.recycleGraceSeconds = recycleGraceSeconds;
         }
+
+        public long getTradeReconcileIntervalMs() {
+            return tradeReconcileIntervalMs;
+        }
+
+        public void setTradeReconcileIntervalMs(long tradeReconcileIntervalMs) {
+            this.tradeReconcileIntervalMs = tradeReconcileIntervalMs;
+        }
+
+        public int getTradeReconcileBatch() {
+            return tradeReconcileBatch;
+        }
+
+        public void setTradeReconcileBatch(int tradeReconcileBatch) {
+            this.tradeReconcileBatch = tradeReconcileBatch;
+        }
+
+        public static class Xxl {
+            private String adminAddresses = "";
+            private String accessToken = "";
+            private String appname = "mall-job";
+            private String address = "";
+            private String ip = "";
+            private int port = 9999;
+            private String logPath = "./logs/xxl-job";
+            private int logRetentionDays = 30;
+
+            public String getAdminAddresses() {
+                return adminAddresses;
+            }
+
+            public void setAdminAddresses(String adminAddresses) {
+                this.adminAddresses = adminAddresses;
+            }
+
+            public String getAccessToken() {
+                return accessToken;
+            }
+
+            public void setAccessToken(String accessToken) {
+                this.accessToken = accessToken;
+            }
+
+            public String getAppname() {
+                return appname;
+            }
+
+            public void setAppname(String appname) {
+                this.appname = appname;
+            }
+
+            public String getAddress() {
+                return address;
+            }
+
+            public void setAddress(String address) {
+                this.address = address;
+            }
+
+            public String getIp() {
+                return ip;
+            }
+
+            public void setIp(String ip) {
+                this.ip = ip;
+            }
+
+            public int getPort() {
+                return port;
+            }
+
+            public void setPort(int port) {
+                this.port = port;
+            }
+
+            public String getLogPath() {
+                return logPath;
+            }
+
+            public void setLogPath(String logPath) {
+                this.logPath = logPath;
+            }
+
+            public int getLogRetentionDays() {
+                return logRetentionDays;
+            }
+
+            public void setLogRetentionDays(int logRetentionDays) {
+                this.logRetentionDays = logRetentionDays;
+            }
+        }
     }
 
     public static class Cancel {
@@ -295,41 +418,101 @@ public class SeckillProperties {
     }
 
     /**
+     * 延迟关单配置。
+     */
+    public static class Close {
+        private boolean mqEnabled = true;
+        private String normalTopic = "ORDER_CLOSE_NORMAL";
+        private String seckillTopic = "ORDER_CLOSE_SECKILL";
+        private String producerGroup = "order-close-producer-group";
+        private String normalConsumerGroup = "order-close-normal-group";
+        private String seckillConsumerGroup = "order-close-seckill-group";
+        private String dlqConsumerGroup = "order-close-dlq-group";
+        private int maxReconsumeTimes = 5;
+        private int fallbackGraceSeconds = 60;
+
+        public boolean isMqEnabled() {
+            return mqEnabled;
+        }
+
+        public void setMqEnabled(boolean mqEnabled) {
+            this.mqEnabled = mqEnabled;
+        }
+
+        public String getNormalTopic() {
+            return normalTopic;
+        }
+
+        public void setNormalTopic(String normalTopic) {
+            this.normalTopic = normalTopic;
+        }
+
+        public String getSeckillTopic() {
+            return seckillTopic;
+        }
+
+        public void setSeckillTopic(String seckillTopic) {
+            this.seckillTopic = seckillTopic;
+        }
+
+        public String getProducerGroup() {
+            return producerGroup;
+        }
+
+        public void setProducerGroup(String producerGroup) {
+            this.producerGroup = producerGroup;
+        }
+
+        public String getNormalConsumerGroup() {
+            return normalConsumerGroup;
+        }
+
+        public void setNormalConsumerGroup(String normalConsumerGroup) {
+            this.normalConsumerGroup = normalConsumerGroup;
+        }
+
+        public String getSeckillConsumerGroup() {
+            return seckillConsumerGroup;
+        }
+
+        public void setSeckillConsumerGroup(String seckillConsumerGroup) {
+            this.seckillConsumerGroup = seckillConsumerGroup;
+        }
+
+        public String getDlqConsumerGroup() {
+            return dlqConsumerGroup;
+        }
+
+        public void setDlqConsumerGroup(String dlqConsumerGroup) {
+            this.dlqConsumerGroup = dlqConsumerGroup;
+        }
+
+        public int getMaxReconsumeTimes() {
+            return maxReconsumeTimes;
+        }
+
+        public void setMaxReconsumeTimes(int maxReconsumeTimes) {
+            this.maxReconsumeTimes = maxReconsumeTimes;
+        }
+
+        public int getFallbackGraceSeconds() {
+            return fallbackGraceSeconds;
+        }
+
+        public void setFallbackGraceSeconds(int fallbackGraceSeconds) {
+            this.fallbackGraceSeconds = fallbackGraceSeconds;
+        }
+    }
+
+    /**
      * 支付与对账配置。
      */
     public static class Payment {
-        private String channel = "mock";
-        private String mockSecret = "dev-pay-secret";
-        /**
-         * 回调时间戳允许的偏差，防重放。
-         */
-        private long callbackWindowSeconds = 300;
         private long reconcileIntervalMs = 60000;
         private int reconcileBatch = 200;
 
-        public String getChannel() {
-            return channel;
-        }
 
-        public void setChannel(String channel) {
-            this.channel = channel;
-        }
 
-        public String getMockSecret() {
-            return mockSecret;
-        }
-
-        public void setMockSecret(String mockSecret) {
-            this.mockSecret = mockSecret;
-        }
-
-        public long getCallbackWindowSeconds() {
-            return callbackWindowSeconds;
-        }
-
-        public void setCallbackWindowSeconds(long callbackWindowSeconds) {
-            this.callbackWindowSeconds = callbackWindowSeconds;
-        }
 
         public long getReconcileIntervalMs() {
             return reconcileIntervalMs;
@@ -346,6 +529,10 @@ public class SeckillProperties {
         public void setReconcileBatch(int reconcileBatch) {
             this.reconcileBatch = reconcileBatch;
         }
+
+
+
+
     }
 
     /**

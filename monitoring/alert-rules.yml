@@ -1,0 +1,49 @@
+groups:
+  - name: seckill-mall
+    rules:
+      - alert: SeckillServiceDown
+        expr: up{job=~"seckill-service|mall-job|mall-consumer"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} 不可达"
+          description: "Prometheus 连续 1 分钟无法抓取 {{ $labels.instance }}"
+
+      - alert: SeckillJobFailed
+        expr: increase(seckill_job_runs_total{result="error"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Job {{ $labels.job }} 执行失败"
+          description: "5 分钟内出现失败执行"
+
+      - alert: PaymentReconcileAnomaly
+        expr: increase(seckill_job_events_total{event="payment_anomaly"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "支付对账发现异常"
+          description: "支付单与业务订单状态不一致"
+
+      - alert: TradeReconcileAnomaly
+        expr: increase(seckill_job_events_total{event="trade_anomaly"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "交易/库存对账发现异常"
+          description: "Redis 秒杀库存与 DB 不一致或存在陈旧 PENDING"
+
+      - alert: HighHttp5xx
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) by (job)
+            / sum(rate(http_server_requests_seconds_count[5m])) by (job) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} 5xx 比例过高"
+          description: "5 分钟 5xx 比例超过 5%"

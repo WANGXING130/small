@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * pending 超时恢复 Job：
@@ -42,6 +43,7 @@ public class SeckillPendingRecoveryService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillPendingRecoveryService.class);
     private static final int QUANTITY = 1;
+    private final AtomicLong activityCursor = new AtomicLong(0);
 
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
@@ -84,15 +86,42 @@ public class SeckillPendingRecoveryService {
             return 0;
         }
         long cutoff = System.currentTimeMillis() - properties.getPending().getTimeoutMillis();
+        int batch = properties.getPending().getBatch();
         int handled = 0;
-        List<SeckillActivity> activities = activityRepository.findCompensatable(LocalDateTime.now());
+
+        long afterId = activityCursor.get();
+        List<SeckillActivity> activities = activityRepository.findCompensatableAfter(
+                LocalDateTime.now(), afterId, batch);
+        if (activities.isEmpty()) {
+            activityCursor.set(0);
+            return 0;
+        }
+
+        boolean completedPage = true;
         for (SeckillActivity activity : activities) {
+            if (handled >= limit) {
+                completedPage = false;
+                break;
+            }
             List<SeckillSku> skus = skuRepository.findByActivityId(activity.id());
             for (SeckillSku sku : skus) {
                 if (handled >= limit) {
-                    return handled;
+                    completedPage = false;
+                    break;
                 }
                 handled += recoverSku(activity.id(), sku.skuId(), cutoff, limit - handled);
+            }
+            if (!completedPage) {
+                break;
+            }
+        }
+
+        // 只有完整扫完当前页才推进游标，避免因 limit 提前退出而跳过后半页
+        if (completedPage) {
+            if (activities.size() < batch) {
+                activityCursor.set(0);
+            } else {
+                activityCursor.set(activities.get(activities.size() - 1).id());
             }
         }
         return handled;

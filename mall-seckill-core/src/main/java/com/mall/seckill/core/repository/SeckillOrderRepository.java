@@ -102,6 +102,10 @@ public class SeckillOrderRepository {
                 + "WHERE order_no = ? AND status = 0", orderNo);
     }
 
+    public int markRefunded(String orderNo) {
+        return jdbc.update("UPDATE seckill_order SET status = 3 WHERE order_no = ? AND status = 1", orderNo);
+    }
+
     /**
      * 活动下是否仍有未支付订单，用于库存回收前在锁内做最终确认。
      */

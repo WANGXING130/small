@@ -4,7 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 支付单。status: 0 待支付、1 已支付、2 已关闭、3 失败。
+ * 支付记录。status: 0 待支付、1 已支付、2 已关闭、3 失败、4 已退款。
+ * 当前为同步 mock 支付：一业务订单一条支付记录。
  */
 public record PayOrder(
         long id,
@@ -13,9 +14,7 @@ public record PayOrder(
         String orderNo,
         long userId,
         BigDecimal amount,
-        String channel,
         int status,
-        String channelTxnNo,
         LocalDateTime paidAt,
         LocalDateTime createdAt) {
 

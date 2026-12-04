@@ -46,7 +46,8 @@ public class DemoController {
                 "DEMO-" + now,
                 now.minusSeconds(60),
                 now.plusHours(1),
-                List.of(new SkuItem(2001L, new BigDecimal("9.90"), 100))));
+                List.of(new SkuItem(2001L, new BigDecimal("9.90"), 100)),
+                null));
         preheatService.preheat(activityId);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("activityId", activityId);

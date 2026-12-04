@@ -4,18 +4,21 @@ import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.dto.ActivityCreateRequest;
 import com.mall.seckill.api.dto.SkuItem;
+import com.mall.seckill.core.entity.SeckillActivity;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
 import com.mall.trade.repository.ProductSkuRepository;
 import com.mall.trade.service.InventoryStockService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -60,12 +63,37 @@ public class SeckillActivityAdminService {
             throw new BizException(ErrorCode.PARAM_ERROR, "至少配置一个 SKU");
         }
 
-        long activityId = activityRepository.insert(
-                request.name(),
-                request.startTime(),
-                request.endTime(),
-                properties.getOrder().getPayTimeoutSeconds(),
-                properties.getCancel().isReleaseQuota());
+        String requestId = request.clientRequestId();
+        if (requestId != null && requestId.isBlank()) {
+            requestId = null;
+        }
+        if (requestId != null) {
+            Optional<Long> existing = activityRepository.findIdByRequestId(requestId);
+            if (existing.isPresent()) {
+                SeckillActivity activity = activityRepository.findById(existing.get())
+                        .orElseThrow(() -> new BizException(ErrorCode.SYSTEM_BUSY));
+                if (!activity.name().equals(request.name())
+                        || !activity.startTime().equals(request.startTime())
+                        || !activity.endTime().equals(request.endTime())) {
+                    throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT);
+                }
+                return existing.get();
+            }
+        }
+
+        long activityId;
+        try {
+            activityId = activityRepository.insert(
+                    request.name(),
+                    requestId,
+                    request.startTime(),
+                    request.endTime(),
+                    properties.getOrder().getPayTimeoutSeconds(),
+                    properties.getCancel().isReleaseQuota());
+        } catch (DuplicateKeyException e) {
+            return activityRepository.findIdByRequestId(requestId)
+                    .orElseThrow(() -> new BizException(ErrorCode.SYSTEM_BUSY, "活动创建冲突，请重试"));
+        }
 
         Set<Long> seen = new HashSet<>();
         for (SkuItem item : request.skus()) {

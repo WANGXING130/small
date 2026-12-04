@@ -91,9 +91,6 @@ public class SeckillStockRecycleTxService {
         if (activity.status() == 4) {
             return List.of();
         }
-        if (activity.status() == 3) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "活动已结束，库存由回收 Job 处理");
-        }
         if (orderRepository.existsUnpaidByActivity(activityId)) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "存在未支付订单，无法取消活动");
         }

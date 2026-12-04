@@ -13,7 +13,7 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(baseUrl + path, {
     method,
     headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)),
   });
   const text = await response.text();
   try {
@@ -39,6 +39,17 @@ async function create(clientRequestId, quantity) {
     method: 'POST',
     body: { clientRequestId, items: [{ skuId, quantity }] },
   });
+}
+
+async function payOrder(orderNo) {
+  const payment = expectOk(await request('/api/v1/payments', {
+    method: 'POST',
+    body: { orderNo },
+  }), 'create payment');
+  expectOk(await request(`/api/v1/payments/${payment.payNo}/pay`, {
+    method: 'POST',
+  }), 'pay');
+  return expectOk(await request(`/api/v1/orders/${orderNo}`), 'query paid order');
 }
 
 async function main() {
@@ -89,11 +100,9 @@ async function main() {
     throw new Error(`expected 2006 STOCK_NOT_ENOUGH, got ${JSON.stringify(insufficient)}`);
   }
 
-  console.log('[6/6] create + pay');
+  console.log('[6/6] create + pay（走支付单 + 同步支付）');
   const paidOrder = expectOk(await create(`normal-pay-${Date.now()}`, 1), 'create paid');
-  const paid = expectOk(await request(`/api/v1/orders/${paidOrder.orderNo}/pay`, {
-    method: 'POST',
-  }), 'pay');
+  const paid = await payOrder(paidOrder.orderNo);
   console.log('      status=%s stock=%s', paid.status, (await stock()).availableStock);
   if (paid.status !== 'PAID' || (await stock()).availableStock !== 9) {
     throw new Error('pay flow failed');

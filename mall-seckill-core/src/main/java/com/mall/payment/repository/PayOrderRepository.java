@@ -24,9 +24,7 @@ public class PayOrderRepository {
                 rs.getString("order_no"),
                 rs.getLong("user_id"),
                 rs.getBigDecimal("amount"),
-                rs.getString("channel"),
                 rs.getInt("status"),
-                rs.getString("channel_txn_no"),
                 paidAt == null ? null : paidAt.toLocalDateTime(),
                 createdAt == null ? null : createdAt.toLocalDateTime());
     };
@@ -37,33 +35,37 @@ public class PayOrderRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(String payNo, int bizType, String orderNo, long userId,
-                       BigDecimal amount, String channel) {
-        jdbc.update("INSERT INTO pay_order(pay_no, biz_type, order_no, user_id, amount, channel, status) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, 0)",
-                payNo, bizType, orderNo, userId, amount, channel);
+    public void insert(String payNo, int bizType, String orderNo, long userId, BigDecimal amount) {
+        jdbc.update("INSERT INTO pay_order(pay_no, biz_type, order_no, user_id, amount, status) "
+                        + "VALUES (?, ?, ?, ?, ?, 0)",
+                payNo, bizType, orderNo, userId, amount);
     }
 
     public Optional<PayOrder> findByPayNo(String payNo) {
-        List<PayOrder> list = jdbc.query("SELECT * FROM pay_order WHERE pay_no = ?", MAPPER, payNo);
+        List<PayOrder> list = jdbc.query(
+                "SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at "
+                        + "FROM pay_order WHERE pay_no = ?", MAPPER, payNo);
         return list.stream().findFirst();
     }
 
+    /**
+     * 同一业务订单的支付记录（历史多 attempt 数据取最新一条）。
+     */
     public Optional<PayOrder> findByBizOrder(int bizType, String orderNo) {
         List<PayOrder> list = jdbc.query(
-                "SELECT * FROM pay_order WHERE biz_type = ? AND order_no = ?",
+                "SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at "
+                        + "FROM pay_order WHERE biz_type = ? AND order_no = ? LIMIT 1",
                 MAPPER, bizType, orderNo);
         return list.stream().findFirst();
     }
 
-    public int markPaid(String payNo, String channelTxnNo) {
-        return jdbc.update("UPDATE pay_order SET status = 1, channel_txn_no = ?, paid_at = NOW(3) "
-                + "WHERE pay_no = ? AND status = 0", channelTxnNo, payNo);
+    public int markPaid(String payNo) {
+        return jdbc.update("UPDATE pay_order SET status = 1, paid_at = NOW(3) "
+                + "WHERE pay_no = ? AND status = 0", payNo);
     }
 
-    public int close(String payNo, String reason) {
-        return jdbc.update("UPDATE pay_order SET status = 2, closed_at = NOW(3), fail_reason = ? "
-                + "WHERE pay_no = ? AND status = 0", reason, payNo);
+    public int markRefunded(String payNo) {
+        return jdbc.update("UPDATE pay_order SET status = 4 WHERE pay_no = ? AND status = 1", payNo);
     }
 
     /**
@@ -71,7 +73,7 @@ public class PayOrderRepository {
      */
     public List<PaymentAnomaly> findPaidAnomalies(int limit) {
         return jdbc.query(
-                "SELECT p.pay_no, p.biz_type, p.order_no, p.amount, p.channel_txn_no, "
+                "SELECT p.pay_no, p.biz_type, p.order_no, p.amount, "
                         + "CASE p.biz_type WHEN 1 THEN o.status ELSE s.status END AS order_status "
                         + "FROM pay_order p "
                         + "LEFT JOIN oms_order o ON p.biz_type = 1 AND o.order_no = p.order_no "
@@ -85,7 +87,6 @@ public class PayOrderRepository {
                         rs.getInt("biz_type"),
                         rs.getString("order_no"),
                         rs.getBigDecimal("amount"),
-                        rs.getString("channel_txn_no"),
                         rs.getObject("order_status", Integer.class)),
                 limit);
     }

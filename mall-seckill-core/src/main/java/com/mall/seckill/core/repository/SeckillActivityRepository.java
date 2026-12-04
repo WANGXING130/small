@@ -36,19 +36,21 @@ public class SeckillActivityRepository {
         this.jdbc = jdbc;
     }
 
-    public long insert(String name, LocalDateTime startTime, LocalDateTime endTime,
+    public long insert(String name, String requestId, LocalDateTime startTime, LocalDateTime endTime,
                        int payTimeoutSeconds, boolean releaseQuotaOnCancel) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO seckill_activity(name, start_time, end_time, status, preheat_status, "
-                            + "pay_timeout_sec, release_quota_on_cancel) VALUES (?, ?, ?, 1, 0, ?, ?)",
+                    "INSERT INTO seckill_activity(name, request_id, start_time, end_time, status, "
+                            + "preheat_status, pay_timeout_sec, release_quota_on_cancel) "
+                            + "VALUES (?, ?, ?, ?, 1, 0, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, name);
-            ps.setTimestamp(2, Timestamp.valueOf(startTime));
-            ps.setTimestamp(3, Timestamp.valueOf(endTime));
-            ps.setInt(4, payTimeoutSeconds);
-            ps.setInt(5, releaseQuotaOnCancel ? 1 : 0);
+            ps.setString(2, requestId);
+            ps.setTimestamp(3, Timestamp.valueOf(startTime));
+            ps.setTimestamp(4, Timestamp.valueOf(endTime));
+            ps.setInt(5, payTimeoutSeconds);
+            ps.setInt(6, releaseQuotaOnCancel ? 1 : 0);
             return ps;
         }, keyHolder);
         Number key = keyHolder.getKey();
@@ -56,6 +58,12 @@ public class SeckillActivityRepository {
             throw new IllegalStateException("failed to generate activity id");
         }
         return key.longValue();
+    }
+
+    public Optional<Long> findIdByRequestId(String requestId) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM seckill_activity WHERE request_id = ?", Long.class, requestId);
+        return ids.stream().findFirst();
     }
 
     public Optional<SeckillActivity> findById(long id) {
@@ -71,11 +79,15 @@ public class SeckillActivityRepository {
     /**
      * 活动结束后仍保留一天，用于清理可能残留的 pending 请求。
      */
-    public List<SeckillActivity> findCompensatable(LocalDateTime now) {
+    /**
+     * 游标分页：只取 id > afterId 的活动，避免固定扫描前 N 条导致饥饿。
+     */
+    public List<SeckillActivity> findCompensatableAfter(LocalDateTime now, long afterId, int limit) {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM seckill_activity "
-                        + "WHERE preheat_status = 2 AND end_time > ? ORDER BY id",
-                MAPPER, Timestamp.valueOf(now.minusDays(1)));
+                        + "WHERE preheat_status = 2 AND end_time > ? AND id > ? "
+                        + "ORDER BY id LIMIT ?",
+                MAPPER, Timestamp.valueOf(now.minusDays(1)), afterId, limit);
     }
 
     /**
@@ -99,11 +111,12 @@ public class SeckillActivityRepository {
     }
 
     /**
-     * 主动取消活动并标记库存已释放，仅允许待开始/进行中的活动。
+     * 主动取消活动并标记库存已释放。
+     * 已结束（status=3）但尚未回收的活动也允许手动取消，用于回收 Job 异常时兜底。
      */
     public int markCancelled(long activityId) {
         return jdbc.update("UPDATE seckill_activity SET status = 4, stock_recycled = 1, "
                 + "recycled_at = NOW(3) WHERE id = ? AND stock_recycled = 0 "
-                + "AND status IN (0, 1, 2)", activityId);
+                + "AND status IN (0, 1, 2, 3)", activityId);
     }
 }

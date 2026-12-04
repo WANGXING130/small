@@ -1,0 +1,128 @@
+package com.mall.job;
+
+import com.mall.payment.entity.PaymentReconcileResult;
+import com.mall.payment.service.PaymentReconcileService;
+import com.mall.seckill.core.entity.TradeReconcileResult;
+import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.seckill.core.service.SeckillCancelService;
+import com.mall.seckill.core.service.SeckillPendingRecoveryService;
+import com.mall.seckill.core.service.SeckillStockRecycleService;
+import com.mall.seckill.core.service.TradeReconcileService;
+import com.mall.trade.service.NormalOrderTimeoutService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import org.springframework.stereotype.Component;
+
+import java.util.function.Supplier;
+
+/**
+ * Job 具体动作，供 Spring Scheduling 和 XXL-Job 两种调度方式复用。
+ * 所有任务统一上报运行次数、耗时和业务事件指标。
+ */
+@Component
+public class JobTasks {
+
+    private final SeckillCancelService cancelService;
+    private final NormalOrderTimeoutService normalOrderTimeoutService;
+    private final SeckillStockRecycleService stockRecycleService;
+    private final SeckillPendingRecoveryService pendingRecoveryService;
+    private final PaymentReconcileService paymentReconcileService;
+    private final TradeReconcileService tradeReconcileService;
+    private final SeckillProperties properties;
+    private final MeterRegistry meterRegistry;
+
+    public JobTasks(SeckillCancelService cancelService,
+                    NormalOrderTimeoutService normalOrderTimeoutService,
+                    SeckillStockRecycleService stockRecycleService,
+                    SeckillPendingRecoveryService pendingRecoveryService,
+                    PaymentReconcileService paymentReconcileService,
+                    TradeReconcileService tradeReconcileService,
+                    SeckillProperties properties,
+                    MeterRegistry meterRegistry) {
+        this.cancelService = cancelService;
+        this.normalOrderTimeoutService = normalOrderTimeoutService;
+        this.stockRecycleService = stockRecycleService;
+        this.pendingRecoveryService = pendingRecoveryService;
+        this.paymentReconcileService = paymentReconcileService;
+        this.tradeReconcileService = tradeReconcileService;
+        this.properties = properties;
+        this.meterRegistry = meterRegistry;
+    }
+
+    public int recoverPending() {
+        return run("pending-recovery", () -> {
+            int count = pendingRecoveryService.recover(properties.getPending().getBatch());
+            count("pending_recovered", count);
+            return count;
+        });
+    }
+
+    public PaymentReconcileResult reconcilePayments() {
+        return run("payment-reconcile", () -> {
+            PaymentReconcileResult result = paymentReconcileService.reconcile(
+                    properties.getPayment().getReconcileBatch());
+            count("payment_anomaly", result.anomalies());
+            count("payment_fixed", result.fixed());
+            count("payment_needs_refund", result.needsRefund());
+            return result;
+        });
+    }
+
+    public TradeReconcileResult reconcileTrade() {
+        return run("trade-reconcile", () -> {
+            TradeReconcileResult result = tradeReconcileService.reconcile(
+                    properties.getJob().getTradeReconcileBatch());
+            count("trade_anomaly", result.anomalies());
+            return result;
+        });
+    }
+
+    public int closeSeckillOrders() {
+        return run("seckill-close", () -> {
+            int count = cancelService.cancelExpired(properties.getJob().getCloseBatch(),
+                    properties.getClose().getFallbackGraceSeconds());
+            count("seckill_closed", count);
+            return count;
+        });
+    }
+
+    public int closeNormalOrders() {
+        return run("normal-close", () -> {
+            int count = normalOrderTimeoutService.cancelExpired(
+                    properties.getJob().getNormalCloseBatch(),
+                    properties.getClose().getFallbackGraceSeconds());
+            count("normal_closed", count);
+            return count;
+        });
+    }
+
+    public int recycleActivities() {
+        return run("activity-recycle", () -> {
+            int count = stockRecycleService.recycleEnded();
+            count("activity_recycled", count);
+            return count;
+        });
+    }
+
+    private <T> T run(String job, Supplier<T> supplier) {
+        Timer.Sample sample = Timer.start(meterRegistry);
+        try {
+            T result = supplier.get();
+            meterRegistry.counter("seckill_job_runs_total", "job", job, "result", "success")
+                    .increment();
+            return result;
+        } catch (RuntimeException e) {
+            meterRegistry.counter("seckill_job_runs_total", "job", job, "result", "error")
+                    .increment();
+            throw e;
+        } finally {
+            sample.stop(meterRegistry.timer("seckill_job_duration_seconds", "job", job));
+        }
+    }
+
+    private void count(String event, long value) {
+        if (value > 0) {
+            meterRegistry.counter("seckill_job_events_total", "event", event).increment(value);
+        }
+    }
+}

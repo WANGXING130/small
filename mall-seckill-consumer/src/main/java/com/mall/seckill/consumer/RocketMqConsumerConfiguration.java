@@ -1,6 +1,7 @@
 package com.mall.seckill.consumer;
 
 import com.mall.seckill.core.properties.SeckillProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
 import org.apache.rocketmq.client.consumer.listener.MessageListenerConcurrently;
@@ -25,7 +26,8 @@ public class RocketMqConsumerConfiguration {
 
     @Bean(destroyMethod = "shutdown")
     public DefaultMQPushConsumer seckillOrderConsumer(SeckillProperties properties,
-                                                       SeckillMessageListener listener)
+                                                       SeckillMessageListener listener,
+                                                       MeterRegistry meterRegistry)
             throws MQClientException {
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(properties.getMq().getConsumerGroup());
         consumer.setNamesrvAddr(properties.getMq().getNamesrv());
@@ -37,6 +39,8 @@ public class RocketMqConsumerConfiguration {
                 try {
                     listener.onMessage(new String(message.getBody(), StandardCharsets.UTF_8));
                 } catch (Exception e) {
+                    meterRegistry.counter("mq_consume_failures_total",
+                            "topic", properties.getMq().getTopic()).increment();
                     log.error("consume seckill message failed, ack anyway. msgId={}",
                             message.getMsgId(), e);
                 }

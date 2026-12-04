@@ -43,4 +43,11 @@ public class PaymentOrderGateway {
         }
         return seckillOrderRepository.markPaid(orderNo) > 0;
     }
+
+    public boolean markRefunded(int bizType, String orderNo) {
+        if (bizType == BIZ_NORMAL) {
+            return normalOrderRepository.markRefundedByPayment(orderNo) > 0;
+        }
+        return seckillOrderRepository.markRefunded(orderNo) > 0;
+    }
 }

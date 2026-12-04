@@ -1,18 +1,16 @@
 package com.mall.payment.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.payment.api.dto.CreatePaymentRequest;
-import com.mall.payment.api.dto.PaymentCallbackRequest;
 import com.mall.payment.api.dto.PaymentResponse;
-import com.mall.payment.channel.PaymentChannel;
-import com.mall.payment.channel.PaymentIntent;
+import com.mall.payment.api.dto.RefundResponse;
 import com.mall.payment.entity.PayOrder;
+import com.mall.payment.entity.PayRefund;
 import com.mall.payment.entity.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
+import com.mall.payment.repository.PayRefundRepository;
 import com.mall.seckill.api.enums.OrderStatus;
-import com.mall.seckill.core.properties.SeckillProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -20,15 +18,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
- * 支付编排：建支付单、处理渠道回调、查询。
- * 金额以业务订单为准；回调必须验签且金额一致。
+ * 同步 mock 支付/退款：
+ * - 支付 = 订单状态 CAS + 支付记录 CAS，无渠道回调；
+ * - 退款 = 支付记录 CAS + 订单状态 CAS + 一条退款记录，无 outbox/重试。
  */
 @Service
 public class PaymentService {
@@ -37,27 +32,24 @@ public class PaymentService {
 
     private static final int STATUS_PENDING = 0;
     private static final int STATUS_PAID = 1;
+    private static final int STATUS_REFUNDED = 4;
 
-    private final SeckillProperties properties;
     private final PayOrderRepository payOrderRepository;
+    private final PayRefundRepository payRefundRepository;
     private final PaymentOrderGateway orderGateway;
     private final PayNoGenerator payNoGenerator;
-    private final ObjectMapper objectMapper;
-    private final Map<String, PaymentChannel> channels;
+    private final RefundNoGenerator refundNoGenerator;
 
-    public PaymentService(SeckillProperties properties,
-                          PayOrderRepository payOrderRepository,
+    public PaymentService(PayOrderRepository payOrderRepository,
+                          PayRefundRepository payRefundRepository,
                           PaymentOrderGateway orderGateway,
                           PayNoGenerator payNoGenerator,
-                          ObjectMapper objectMapper,
-                          List<PaymentChannel> channels) {
-        this.properties = properties;
+                          RefundNoGenerator refundNoGenerator) {
         this.payOrderRepository = payOrderRepository;
+        this.payRefundRepository = payRefundRepository;
         this.orderGateway = orderGateway;
         this.payNoGenerator = payNoGenerator;
-        this.objectMapper = objectMapper;
-        this.channels = channels.stream()
-                .collect(Collectors.toUnmodifiableMap(PaymentChannel::name, Function.identity()));
+        this.refundNoGenerator = refundNoGenerator;
     }
 
     @Transactional
@@ -67,14 +59,19 @@ public class PaymentService {
         if (order.userId() != userId) {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND);
         }
-        PaymentChannel channel = currentChannel();
-
-        if (order.status() == OrderStatus.PAID.getCode()) {
-            Optional<PayOrder> paid = payOrderRepository.findByBizOrder(order.bizType(), order.orderNo())
-                    .filter(pay -> pay.userId() == userId);
-            if (paid.isPresent()) {
-                return toResponse(paid.get(), null);
+        Optional<PayOrder> existing = payOrderRepository.findByBizOrder(
+                order.bizType(), order.orderNo());
+        if (existing.isPresent()) {
+            PayOrder pay = existing.get();
+            if (pay.userId() != userId || pay.amount().compareTo(order.amount()) != 0) {
+                throw new BizException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
             }
+            if (pay.status() == STATUS_REFUNDED) {
+                throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "订单已退款");
+            }
+            return toResponse(pay);
+        }
+        if (order.status() == OrderStatus.PAID.getCode()) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已支付");
         }
         if (order.status() != OrderStatus.PENDING_PAYMENT.getCode()) {
@@ -84,113 +81,113 @@ public class PaymentService {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已超时");
         }
 
-        Optional<PayOrder> existing = payOrderRepository.findByBizOrder(order.bizType(), order.orderNo());
-        if (existing.isPresent()) {
-            PayOrder pay = existing.get();
-            if (pay.userId() != userId || pay.amount().compareTo(order.amount()) != 0) {
-                throw new BizException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
-            }
-            return toResponse(pay, channel.create(pay.payNo(), pay.orderNo(), pay.amount()));
-        }
-
         String payNo = payNoGenerator.next();
         try {
-            payOrderRepository.insert(payNo, order.bizType(), order.orderNo(), userId,
-                    order.amount(), channel.name());
+            payOrderRepository.insert(payNo, order.bizType(), order.orderNo(), userId, order.amount());
         } catch (DuplicateKeyException e) {
-            PayOrder pay = payOrderRepository.findByBizOrder(order.bizType(), order.orderNo())
+            PayOrder winner = payOrderRepository.findByBizOrder(order.bizType(), order.orderNo())
                     .orElseThrow(() -> new BizException(ErrorCode.SYSTEM_BUSY));
-            return toResponse(pay, channel.create(pay.payNo(), pay.orderNo(), pay.amount()));
+            return toResponse(winner);
         }
-
         PayOrder pay = new PayOrder(0L, payNo, order.bizType(), order.orderNo(), userId,
-                order.amount(), channel.name(), STATUS_PENDING, null, null, null);
-        return toResponse(pay, channel.create(payNo, order.orderNo(), order.amount()));
+                order.amount(), STATUS_PENDING, null, null);
+        return toResponse(pay);
     }
 
+    /**
+     * 同步 mock 支付：先 CAS 订单 0→1，再 CAS 支付记录 0→1；任一步失败整体回滚。
+     */
     @Transactional
-    public void handleCallback(String channelName, String rawBody, String signature) {
-        PaymentChannel channel = channels.get(channelName);
-        if (channel == null) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "未知支付渠道: " + channelName);
-        }
-        channel.verifyCallback(rawBody, signature);
-
-        PaymentCallbackRequest request;
-        try {
-            request = objectMapper.readValue(rawBody, PaymentCallbackRequest.class);
-        } catch (Exception e) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "回调报文解析失败");
-        }
-
-        long windowMillis = properties.getPayment().getCallbackWindowSeconds() * 1000L;
-        long now = System.currentTimeMillis();
-        if (request.timestamp() == null || Math.abs(now - request.timestamp()) > windowMillis) {
-            throw new BizException(ErrorCode.SIGN_INVALID, "回调时间戳超出允许范围");
-        }
-
-        PayOrder pay = payOrderRepository.findByPayNo(request.payNo())
+    public PaymentResponse pay(long userId, String payNo) {
+        PayOrder pay = payOrderRepository.findByPayNo(payNo)
+                .filter(value -> value.userId() == userId)
                 .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
-        if (!pay.channel().equals(channelName)) {
-            throw new BizException(ErrorCode.PARAM_ERROR, "支付渠道不匹配");
-        }
-        if (request.amount() == null || request.amount().compareTo(pay.amount()) != 0) {
-            throw new BizException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
-        }
-
-        if (!"SUCCESS".equalsIgnoreCase(request.status())) {
-            payOrderRepository.close(pay.payNo(), request.failReason());
-            return;
-        }
-
         if (pay.status() == STATUS_PAID) {
-            return;
+            return toResponse(pay);
         }
-        int rows = payOrderRepository.markPaid(pay.payNo(), request.channelTxnNo());
-        if (rows == 0) {
-            PayOrder latest = payOrderRepository.findByPayNo(pay.payNo())
-                    .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
-            if (latest.isPaid()) {
-                return;
+        if (pay.status() != STATUS_PENDING) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "支付单已关闭或已退款");
+        }
+
+        PayableOrder order = orderGateway.find(pay.orderNo())
+                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        if (order.status() == OrderStatus.PAID.getCode()) {
+            // 订单已由其他路径支付，补写支付记录
+            payOrderRepository.markPaid(payNo);
+            return toResponse(reload(payNo));
+        }
+        if (order.status() != OrderStatus.PENDING_PAYMENT.getCode()) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单不可支付");
+        }
+        if (!order.expireTime().isAfter(LocalDateTime.now())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已超时");
+        }
+        if (!orderGateway.markPaid(pay.bizType(), pay.orderNo())) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单状态已变化");
+        }
+        if (payOrderRepository.markPaid(payNo) == 0) {
+            // 支付记录状态被并发修改，抛异常让订单 CAS 回滚
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL);
+        }
+        return toResponse(reload(payNo));
+    }
+
+    /**
+     * 同步 mock 退款：支付记录 1→4、订单 1→3、写退款记录；重复退款幂等。
+     */
+    @Transactional
+    public RefundResponse refund(long userId, String payNo, String reason) {
+        PayOrder pay = payOrderRepository.findByPayNo(payNo)
+                .filter(value -> value.userId() == userId)
+                .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
+
+        Optional<PayRefund> existing = payRefundRepository.findByPayNo(payNo);
+        if (existing.isPresent()) {
+            return toRefundResponse(existing.get());
+        }
+        if (pay.status() != STATUS_PAID) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "只有已支付的支付单可以退款");
+        }
+
+        if (payOrderRepository.markRefunded(payNo) == 0) {
+            PayOrder latest = reload(payNo);
+            if (latest.status() == STATUS_REFUNDED) {
+                return payRefundRepository.findByPayNo(payNo)
+                        .map(PaymentService::toRefundResponse)
+                        .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL));
             }
             throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL);
         }
-
-        boolean orderPaid = orderGateway.markPaid(pay.bizType(), pay.orderNo());
-        if (!orderPaid) {
-            // 支付已成功但订单已关闭：记录并交给对账/退款流程
-            log.warn("payment succeeded but order is not payable, refund required. payNo={}, orderNo={}, bizType={}",
-                    pay.payNo(), pay.orderNo(), pay.bizType());
+        if (!orderGateway.markRefunded(pay.bizType(), pay.orderNo())) {
+            log.warn("refund succeeded but business order not refundable. orderNo={}", pay.orderNo());
         }
+
+        String refundNo = refundNoGenerator.next();
+        payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
+                pay.amount(), reason);
+        return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");
     }
 
     public PaymentResponse query(long userId, String payNo) {
         PayOrder pay = payOrderRepository.findByPayNo(payNo)
                 .filter(value -> value.userId() == userId)
                 .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
-        PaymentIntent intent = null;
-        if (pay.status() == STATUS_PENDING) {
-            PaymentChannel channel = channels.get(pay.channel());
-            if (channel != null) {
-                intent = channel.create(pay.payNo(), pay.orderNo(), pay.amount());
-            }
-        }
-        return toResponse(pay, intent);
+        return toResponse(pay);
     }
 
-    private PaymentChannel currentChannel() {
-        String name = properties.getPayment().getChannel();
-        PaymentChannel channel = channels.get(name);
-        if (channel == null) {
-            throw new IllegalStateException("payment channel not configured: " + name);
-        }
-        return channel;
+    private PayOrder reload(String payNo) {
+        return payOrderRepository.findByPayNo(payNo)
+                .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
     }
 
-    private static PaymentResponse toResponse(PayOrder pay, PaymentIntent intent) {
+    private static PaymentResponse toResponse(PayOrder pay) {
         return new PaymentResponse(pay.payNo(), pay.orderNo(), pay.bizType(), pay.amount(),
-                pay.channel(), statusName(pay.status()), pay.channelTxnNo(),
-                intent == null ? null : intent.payUrl());
+                statusName(pay.status()));
+    }
+
+    private static RefundResponse toRefundResponse(PayRefund refund) {
+        return new RefundResponse(refund.refundNo(), refund.payNo(), refund.orderNo(),
+                refund.amount(), "SUCCESS");
     }
 
     private static String statusName(int status) {
@@ -198,6 +195,7 @@ public class PaymentService {
             case 1 -> "PAID";
             case 2 -> "CLOSED";
             case 3 -> "FAILED";
+            case 4 -> "REFUNDED";
             default -> "PENDING";
         };
     }

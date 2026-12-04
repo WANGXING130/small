@@ -166,14 +166,19 @@ class SeckillStockRecycleTxServiceTest {
     }
 
     @Test
-    void shouldRejectCancelWhenActivityEnded() {
+    void shouldAllowManualCancelForEndedButNotRecycledActivity() {
         stubLockedStock(5);
         when(activityRepository.findById(ACTIVITY_ID)).thenReturn(Optional.of(activity(3)));
+        when(orderRepository.existsUnpaidByActivity(ACTIVITY_ID)).thenReturn(false);
+        when(activityRepository.markCancelled(ACTIVITY_ID)).thenReturn(1);
+        when(invStockRepository.restore(SKU_ID, 5)).thenReturn(1);
+        when(invStockRepository.find(SKU_ID))
+                .thenReturn(Optional.of(new InvStock(SKU_ID, 1005, 0)));
 
-        assertThatThrownBy(() -> service.cancel(ACTIVITY_ID))
-                .isInstanceOfSatisfying(BizException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_ERROR));
-        verify(activityRepository, never()).markCancelled(ACTIVITY_ID);
+        List<Long> skuIds = service.cancel(ACTIVITY_ID);
+
+        assertThat(skuIds).containsExactly(SKU_ID);
+        verify(activityRepository).markCancelled(ACTIVITY_ID);
     }
 
     @Test

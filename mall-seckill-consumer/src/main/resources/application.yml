@@ -2,7 +2,7 @@ spring:
   application:
     name: mall-seckill-consumer
   main:
-    web-application-type: none
+    web-application-type: servlet
   datasource:
     url: jdbc:mysql://localhost:3307/seckill_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
     username: root
@@ -27,6 +27,16 @@ seckill:
     topic: SECKILL_ORDER_CREATE
     producer-group: seckill-producer-group
     consumer-group: seckill-order-consumer-group
+  close:
+    mq-enabled: true
+    normal-topic: ORDER_CLOSE_NORMAL
+    seckill-topic: ORDER_CLOSE_SECKILL
+    producer-group: order-close-producer-group
+    normal-consumer-group: order-close-normal-group
+    seckill-consumer-group: order-close-seckill-group
+    dlq-consumer-group: order-close-dlq-group
+    max-reconsume-times: 5
+    fallback-grace-seconds: 60
   order:
     pay-timeout-seconds: 900
   token:
@@ -40,11 +50,17 @@ seckill:
   cancel:
     release-quota: true
 
+server:
+  port: 18082
+
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
 
 logging:
   level:

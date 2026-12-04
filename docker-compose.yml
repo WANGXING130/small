@@ -80,6 +80,29 @@ services:
       timeout: 3s
       retries: 30
 
+  # 监控（默认不启动）：
+  # docker compose --profile monitoring up -d prometheus alertmanager
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: small-seckill-prometheus
+    profiles: ["monitoring"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: small-seckill-alertmanager
+    profiles: ["monitoring"]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
 volumes:
   seckill-mysql-data:
   seckill-redis-data:

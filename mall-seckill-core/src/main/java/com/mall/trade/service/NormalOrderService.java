@@ -1,5 +1,6 @@
 package com.mall.trade.service;
 
+import com.mall.close.event.OrderCreatedEvent;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.enums.OrderStatus;
@@ -14,6 +15,7 @@ import com.mall.trade.entity.ProductSku;
 import com.mall.trade.exception.DuplicateClientRequestException;
 import com.mall.trade.repository.NormalOrderRepository;
 import com.mall.trade.repository.ProductSkuRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,17 +42,20 @@ public class NormalOrderService {
     private final NormalOrderRepository orderRepository;
     private final TradeOrderNoGenerator orderNoGenerator;
     private final SeckillProperties properties;
+    private final ApplicationEventPublisher eventPublisher;
 
     public NormalOrderService(ProductSkuRepository productSkuRepository,
                               InventoryStockService inventoryStockService,
                               NormalOrderRepository orderRepository,
                               TradeOrderNoGenerator orderNoGenerator,
-                              SeckillProperties properties) {
+                              SeckillProperties properties,
+                              ApplicationEventPublisher eventPublisher) {
         this.productSkuRepository = productSkuRepository;
         this.inventoryStockService = inventoryStockService;
         this.orderRepository = orderRepository;
         this.orderNoGenerator = orderNoGenerator;
         this.properties = properties;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -95,6 +100,8 @@ public class NormalOrderService {
 
         NormalOrder order = new NormalOrder(0L, orderNo, clientRequestId, userId, 1, total, total,
                 OrderStatus.PENDING_PAYMENT.getCode(), expireTime);
+        eventPublisher.publishEvent(new OrderCreatedEvent(orderNo,
+                OrderCreatedEvent.BIZ_NORMAL, expireTime));
         return toResponse(order, items, OrderStatus.PENDING_PAYMENT);
     }
 
@@ -147,36 +154,6 @@ public class NormalOrderService {
         return toResponse(order, items, OrderStatus.CANCELLED);
     }
 
-
-    /**
-     * 本地演示用支付：只做状态 CAS，不接真实支付渠道。
-     */
-    @Transactional
-    public NormalOrderResponse pay(long userId, String orderNo) {
-        NormalOrder order = orderRepository.findByOrderNo(orderNo)
-                .filter(value -> value.userId() == userId)
-                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
-
-        if (order.status() == OrderStatus.PAID.getCode()) {
-            return toResponse(order, orderRepository.findItems(orderNo), OrderStatus.PAID);
-        }
-        if (order.status() != OrderStatus.PENDING_PAYMENT.getCode()) {
-            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "只有待支付订单可以支付");
-        }
-        if (!order.expireTime().isAfter(LocalDateTime.now())) {
-            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已超时，无法支付");
-        }
-        int rows = orderRepository.markPaid(orderNo);
-        if (rows == 0) {
-            NormalOrder latest = orderRepository.findByOrderNo(orderNo)
-                    .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
-            if (latest.status() == OrderStatus.PAID.getCode()) {
-                return toResponse(latest, orderRepository.findItems(orderNo), OrderStatus.PAID);
-            }
-            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单状态已变化");
-        }
-        return toResponse(order, orderRepository.findItems(orderNo), OrderStatus.PAID);
-    }
 
     /**
      * 幂等重放：返回原订单，但请求的 SKU/数量必须与已落库订单一致。

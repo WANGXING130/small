@@ -1,5 +1,6 @@
 package com.mall.trade.service;
 
+import com.mall.close.event.OrderCreatedEvent;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.seckill.core.properties.SeckillProperties;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
@@ -53,6 +55,8 @@ class NormalOrderServiceTest {
     private NormalOrderRepository orderRepository;
     @Mock
     private TradeOrderNoGenerator orderNoGenerator;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private final SeckillProperties properties = new SeckillProperties();
     private final CreateNormalOrderRequest request = new CreateNormalOrderRequest(
@@ -63,7 +67,7 @@ class NormalOrderServiceTest {
     @BeforeEach
     void setUp() {
         service = new NormalOrderService(productSkuRepository, inventoryStockService,
-                orderRepository, orderNoGenerator, properties);
+                orderRepository, orderNoGenerator, properties, eventPublisher);
     }
 
     @Test
@@ -82,6 +86,7 @@ class NormalOrderServiceTest {
         verify(orderRepository).insert(eq("N-1"), eq("req-1"), eq(USER_ID), eq(1),
                 eq(new BigDecimal("39.80")), eq(new BigDecimal("39.80")), eq(0), any(LocalDateTime.class));
         verify(orderRepository).insertItem("N-1", SKU_ID, 2, new BigDecimal("19.90"));
+        verify(eventPublisher).publishEvent(any(OrderCreatedEvent.class));
     }
 
     @Test
@@ -144,33 +149,6 @@ class NormalOrderServiceTest {
 
         assertThat(response.status()).isEqualTo("CANCELLED");
         verify(inventoryStockService).restoreForOrder(SKU_ID, 2, "N-1");
-    }
-
-    @Test
-    void shouldPayPendingOrder() {
-        NormalOrder order = new NormalOrder(1L, "N-1", "req-1", USER_ID, 1,
-                new BigDecimal("39.80"), new BigDecimal("39.80"), 0, LocalDateTime.now().plusMinutes(15));
-        when(orderRepository.findByOrderNo("N-1")).thenReturn(Optional.of(order));
-        when(orderRepository.markPaid("N-1")).thenReturn(1);
-        when(orderRepository.findItems("N-1"))
-                .thenReturn(List.of(new NormalOrderItem(SKU_ID, 2, new BigDecimal("19.90"))));
-
-        NormalOrderResponse response = service.pay(USER_ID, "N-1");
-
-        assertThat(response.status()).isEqualTo("PAID");
-        verify(inventoryStockService, never()).restoreForOrder(anyLong(), anyInt(), anyString());
-    }
-
-    @Test
-    void shouldRejectPaymentForExpiredOrder() {
-        NormalOrder order = new NormalOrder(1L, "N-1", "req-1", USER_ID, 1,
-                new BigDecimal("39.80"), new BigDecimal("39.80"), 0, LocalDateTime.now().minusMinutes(1));
-        when(orderRepository.findByOrderNo("N-1")).thenReturn(Optional.of(order));
-
-        assertThatThrownBy(() -> service.pay(USER_ID, "N-1"))
-                .isInstanceOfSatisfying(BizException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_STATUS_ILLEGAL));
-        verify(orderRepository, never()).markPaid(anyString());
     }
 
     @Test

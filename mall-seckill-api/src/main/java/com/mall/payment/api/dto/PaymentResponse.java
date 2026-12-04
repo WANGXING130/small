@@ -7,8 +7,5 @@ public record PaymentResponse(
         String orderNo,
         int bizType,
         BigDecimal amount,
-        String channel,
-        String status,
-        String channelTxnNo,
-        String payUrl) {
+        String status) {
 }

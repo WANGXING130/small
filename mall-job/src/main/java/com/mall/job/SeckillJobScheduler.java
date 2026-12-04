@@ -1,50 +1,34 @@
 package com.mall.job;
 
-import com.mall.payment.service.PaymentReconcileService;
-import com.mall.seckill.core.properties.SeckillProperties;
-import com.mall.seckill.core.service.SeckillCancelService;
-import com.mall.seckill.core.service.SeckillPendingRecoveryService;
-import com.mall.seckill.core.service.SeckillStockRecycleService;
-import com.mall.trade.service.NormalOrderTimeoutService;
+import com.mall.payment.entity.PaymentReconcileResult;
+import com.mall.seckill.core.entity.TradeReconcileResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 本地调度：秒杀超时关单、普通订单超时关单、活动结束库存回收。
- * 生产替换为 XXL-Job 分片任务。
+ * 本地/单实例调度模式（seckill.job.mode=scheduling，默认）。
+ * 生产使用 XXL-Job 时切到 mode=xxl，由 SeckillJobHandlers 接管。
  */
 @Component
+@ConditionalOnProperty(prefix = "seckill.job", name = "mode",
+        havingValue = "scheduling", matchIfMissing = true)
 public class SeckillJobScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillJobScheduler.class);
 
-    private final SeckillCancelService cancelService;
-    private final NormalOrderTimeoutService normalOrderTimeoutService;
-    private final SeckillStockRecycleService stockRecycleService;
-    private final SeckillPendingRecoveryService pendingRecoveryService;
-    private final PaymentReconcileService paymentReconcileService;
-    private final SeckillProperties properties;
+    private final JobTasks tasks;
 
-    public SeckillJobScheduler(SeckillCancelService cancelService,
-                               NormalOrderTimeoutService normalOrderTimeoutService,
-                               SeckillStockRecycleService stockRecycleService,
-                               SeckillPendingRecoveryService pendingRecoveryService,
-                               PaymentReconcileService paymentReconcileService,
-                               SeckillProperties properties) {
-        this.cancelService = cancelService;
-        this.normalOrderTimeoutService = normalOrderTimeoutService;
-        this.stockRecycleService = stockRecycleService;
-        this.pendingRecoveryService = pendingRecoveryService;
-        this.paymentReconcileService = paymentReconcileService;
-        this.properties = properties;
+    public SeckillJobScheduler(JobTasks tasks) {
+        this.tasks = tasks;
     }
 
     @Scheduled(fixedDelayString = "${seckill.pending.scan-interval-ms:30000}")
     public void recoverPendingReservations() {
         try {
-            int count = pendingRecoveryService.recover(properties.getPending().getBatch());
+            int count = tasks.recoverPending();
             if (count > 0) {
                 log.info("recover pending seckill reservations finished, handled={}", count);
             }
@@ -56,20 +40,33 @@ public class SeckillJobScheduler {
     @Scheduled(fixedDelayString = "${seckill.payment.reconcile-interval-ms:60000}")
     public void reconcilePayments() {
         try {
-            int count = paymentReconcileService.reconcile(
-                    properties.getPayment().getReconcileBatch());
-            if (count > 0) {
-                log.warn("payment reconcile finished, anomalies={}", count);
+            PaymentReconcileResult result = tasks.reconcilePayments();
+            if (result.anomalies() > 0) {
+                log.warn("payment reconcile finished: anomalies={}, fixed={}, needsRefund={}",
+                        result.anomalies(), result.fixed(), result.needsRefund());
             }
         } catch (Exception e) {
             log.error("payment reconcile job failed", e);
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.job.trade-reconcile-interval-ms:60000}")
+    public void reconcileTradeState() {
+        try {
+            TradeReconcileResult result = tasks.reconcileTrade();
+            if (result.anomalies() > 0) {
+                log.warn("trade reconcile finished: activities={}, anomalies={}",
+                        result.activities(), result.anomalies());
+            }
+        } catch (Exception e) {
+            log.error("trade reconcile job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.job.close-interval-ms:30000}")
     public void closeExpiredSeckillOrders() {
         try {
-            int count = cancelService.cancelExpired(properties.getJob().getCloseBatch());
+            int count = tasks.closeSeckillOrders();
             if (count > 0) {
                 log.info("close expired seckill orders finished, cancelled={}", count);
             }
@@ -81,8 +78,7 @@ public class SeckillJobScheduler {
     @Scheduled(fixedDelayString = "${seckill.job.normal-close-interval-ms:30000}")
     public void closeExpiredNormalOrders() {
         try {
-            int count = normalOrderTimeoutService.cancelExpired(
-                    properties.getJob().getNormalCloseBatch());
+            int count = tasks.closeNormalOrders();
             if (count > 0) {
                 log.info("close expired normal orders finished, cancelled={}", count);
             }
@@ -94,7 +90,7 @@ public class SeckillJobScheduler {
     @Scheduled(fixedDelayString = "${seckill.job.recycle-interval-ms:60000}")
     public void recycleEndedActivities() {
         try {
-            int count = stockRecycleService.recycleEnded();
+            int count = tasks.recycleActivities();
             if (count > 0) {
                 log.info("recycle ended seckill activities finished, recycled={}", count);
             }

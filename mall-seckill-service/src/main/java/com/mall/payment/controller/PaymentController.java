@@ -3,6 +3,8 @@ package com.mall.payment.controller;
 import com.mall.common.api.Result;
 import com.mall.payment.api.dto.CreatePaymentRequest;
 import com.mall.payment.api.dto.PaymentResponse;
+import com.mall.payment.api.dto.RefundRequest;
+import com.mall.payment.api.dto.RefundResponse;
 import com.mall.payment.service.PaymentService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,19 +32,25 @@ public class PaymentController {
     }
 
     /**
-     * 渠道回调：使用原始报文验签，避免反序列化后再签名导致验签失败。
+     * 同步 mock 支付：直接置为已支付，无渠道回调。
      */
-    @PostMapping("/callback/{channel}")
-    public Result<Void> callback(@PathVariable String channel,
-                                 @RequestHeader("X-Pay-Signature") String signature,
-                                 @RequestBody String rawBody) {
-        paymentService.handleCallback(channel, rawBody, signature);
-        return Result.ok();
+    @PostMapping("/{payNo}/pay")
+    public Result<PaymentResponse> pay(@RequestHeader("X-User-Id") long userId,
+                                       @PathVariable String payNo) {
+        return Result.ok(paymentService.pay(userId, payNo));
     }
 
     @GetMapping("/{payNo}")
     public Result<PaymentResponse> query(@RequestHeader("X-User-Id") long userId,
                                          @PathVariable String payNo) {
         return Result.ok(paymentService.query(userId, payNo));
+    }
+
+    @PostMapping("/{payNo}/refund")
+    public Result<RefundResponse> refund(@RequestHeader("X-User-Id") long userId,
+                                         @PathVariable String payNo,
+                                         @Valid @RequestBody(required = false) RefundRequest request) {
+        String reason = request == null ? null : request.reason();
+        return Result.ok(paymentService.refund(userId, payNo, reason));
     }
 }

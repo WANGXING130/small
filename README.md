@@ -12,8 +12,8 @@ seckill-mall
 ├── mall-seckill-api         对外 DTO、枚举
 ├── mall-seckill-core        DCL 状态机、Lua、锁、仓储、消费者；普通下单/库存 slice（com.mall.trade）
 ├── mall-seckill-service     REST 服务（下单、令牌、结果查询、管理端、本地演示）
-├── mall-seckill-consumer    RocketMQ 消费者（异常也 ACK，不重试）
-├── mall-job                 超时关单、pending 恢复、活动结束库存回收
+├── mall-seckill-consumer    RocketMQ 消费者（建单 + 延迟关单 + DLQ）
+├── mall-job                 本地调度 / XXL-Job 执行器、对账、关单、恢复、回收
 ├── deploy/                  RocketMQ 配置
 ├── scripts                  冒烟、压测、演练脚本
 └── docs                     设计、DCL 说明、历史方案
@@ -36,6 +36,10 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 ```
 
 > 本机 3306 被占用时 Docker MySQL 映射到 **3307**，应用默认连接 3307。
+
+> 迁移已压缩为 `V1__init_schema.sql`（V2 为关单死信表）。从旧版本升级需重建数据库：
+> `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
+> 否则 Flyway 会因历史版本文件缺失而校验失败。
 
 ## 3. DCL 模型
 
@@ -62,9 +66,9 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 普通商品、普通库存、普通订单暂以模块化单体切片落在同一服务/数据库：
 
 - `POST /api/v1/admin/inventory/stocks`：种子 SKU 与普通库存，已存在时必须显式 `allowReset=true`，且有待支付订单/未回收划拨时拒绝；
-- `POST /api/v1/orders`：本地事务 + 条件扣减 + `(userId, clientRequestId)` 幂等（V5），并发撞键后返回同一订单；同键但请求体（SKU+数量）不一致返回 1007；
-- `GET /api/v1/orders/{orderNo}`、`POST /cancel`、`POST /pay`（mock，校验 `expire_time`）；
-- 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；
+- `POST /api/v1/orders`：本地事务 + 条件扣减 + `(userId, clientRequestId)` 幂等，并发撞键后返回同一订单；同键但请求体（SKU+数量）不一致返回 1007；
+- `GET /api/v1/orders/{orderNo}`、`POST /cancel`；支付统一走 `POST /api/v1/payments`；
+- 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；支持可选 `clientRequestId` 幂等，重试不会重复划拨；
 - 普通下单和秒杀共享商品主数据，但库存通过划拨隔离。
 
 详细见 `docs/普通下单与库存划拨-实施说明.md`。
@@ -75,7 +79,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**92 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖 mock 渠道建单、签名回调、重复回调幂等、错误签名与金额不一致；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放。
+本地验证（2026-12-01）：**110 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 6 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
 
 手工：
 
@@ -120,10 +124,10 @@ node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --o
 | POST | `/api/v1/orders` | 普通下单，Header `X-User-Id`，body 含 `clientRequestId` |
 | GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |
 | POST | `/api/v1/orders/{orderNo}/cancel` | 取消普通订单并回补库存 |
-| POST | `/api/v1/orders/{orderNo}/pay` | 本地 mock 支付（不走支付单） |
 | POST | `/api/v1/payments` | 创建支付单（普通/秒杀订单） |
-| POST | `/api/v1/payments/callback/{channel}` | 渠道回调，HMAC 验签 |
 | GET | `/api/v1/payments/{payNo}` | 查询支付单 |
+| POST | `/api/v1/payments/{payNo}/pay` | 同步 mock 支付 |
+| POST | `/api/v1/payments/{payNo}/refund` | 同步 mock 退款 |
 | POST | `/api/v1/admin/inventory/stocks` | 种子/重置普通库存，重置需 `allowReset=true` |
 | GET | `/api/v1/admin/inventory/stocks/{skuId}` | 查询普通库存 |
 
@@ -157,14 +161,34 @@ seckill:
     recycle-interval-ms: 60000
     recycle-batch: 50
     recycle-grace-seconds: 1800
+    trade-reconcile-interval-ms: 60000
+    trade-reconcile-batch: 50
   payment:
-    channel: mock
-    mock-secret: dev-pay-secret
-    callback-window-seconds: 300
     reconcile-interval-ms: 60000
     reconcile-batch: 200
+  close:
+    mq-enabled: true
+    normal-topic: ORDER_CLOSE_NORMAL
+    seckill-topic: ORDER_CLOSE_SECKILL
+    producer-group: order-close-producer-group
+    normal-consumer-group: order-close-normal-group
+    seckill-consumer-group: order-close-seckill-group
+    dlq-consumer-group: order-close-dlq-group
+    max-reconsume-times: 5
+    fallback-grace-seconds: 60
   cancel:
     release-quota: true
+```
+
+Job 调度：`seckill.job.mode=scheduling`（默认，本地单实例）或 `xxl`（外部 xxl-job-admin 调度）。
+
+监控：
+
+- service `8080`、job `18081`、consumer `18082` 的 `/actuator/prometheus`；
+- 本地启动 Prometheus/Alertmanager：
+
+```bash
+docker compose --profile monitoring up -d prometheus alertmanager
 ```
 
 ## 8. 已知边界（按业务取舍）
@@ -178,14 +202,17 @@ seckill:
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 - 无 DLQ 消费者；无 auto-rollback。
 - 管理端无鉴权，`demo-setup` 仅 local profile。
-- 支付已打通 mock 渠道 + 回调验签 + 对账报告；真实渠道、退款、对账自动修复仍未实现。
+- 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；没有渠道回调、多 attempt、退款 outbox。
+- 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
 - 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款/对账边界仍需后续补齐。
-- 超时关单/回收 Job 为 Spring Scheduling 单实例，生产需 XXL-Job 分片/锁。
+- 关单以 RocketMQ 定时消息为主、Job 兜底；消息丢失/消费者停机时最长 5 分钟由 Job 关闭。
+- Job 支持 Spring Scheduling 与 XXL-Job 双模式；xxl-job-admin 未包含在本仓库，需要外部部署。
+- 监控已接入 Prometheus/Alertmanager，但 Alertmanager receiver 是占位 webhook，未接真实通知渠道。
 
 ## 9. 下一步
 
-1. 接入真实支付渠道、退款与对账自动修复；
+1. 按需扩展真实支付渠道、退款回调与账单对账；
 2. 补 DB/state/库存对账修复；
 3. 生产环境评估锁 lease 与 DB 事务 p99；
 4. 网关鉴权/限流/签名、XXL-Job 化、微服务拆分。
@@ -194,7 +221,10 @@ seckill:
 
 - `docs/DCL版-实施说明.md`（当前秒杀链路）
 - `docs/普通下单与库存划拨-实施说明.md`（当前普通链路）
-- `docs/支付与对账-实施说明.md`（mock 支付、回调、对账）
+- `docs/支付与对账-实施说明.md`（mock 支付、回调、退款、对账）
+- `docs/XXL-Job与监控告警-实施说明.md`（调度双模式、指标、告警）
+- `docs/延迟关单-实施说明.md`（延迟消息主关单 + Job 兜底）
+- `docs/交易对账-实施说明.md`（交易/库存报告型对账）
 - `docs/方案A-实施说明.md`（历史）
 - `docs/秒杀商城系统设计文档.md`
 - `docs/P0-04-技术验证报告.md`

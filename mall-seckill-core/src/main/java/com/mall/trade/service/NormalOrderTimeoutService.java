@@ -27,7 +27,15 @@ public class NormalOrderTimeoutService {
     }
 
     public int cancelExpired(int limit) {
-        List<NormalOrder> expired = orderRepository.findExpired(LocalDateTime.now(), limit);
+        return cancelExpired(limit, 0);
+    }
+
+    /**
+     * @param graceSeconds 只处理过期超过该时间的订单，给延迟消息留出处理窗口
+     */
+    public int cancelExpired(int limit, long graceSeconds) {
+        LocalDateTime now = LocalDateTime.now().minusSeconds(Math.max(0, graceSeconds));
+        List<NormalOrder> expired = orderRepository.findExpired(now, limit);
         int cancelled = 0;
         for (NormalOrder order : expired) {
             try {
