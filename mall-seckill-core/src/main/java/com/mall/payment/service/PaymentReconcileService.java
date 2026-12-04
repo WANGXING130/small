@@ -27,6 +27,17 @@ public class PaymentReconcileService {
         this.orderGateway = orderGateway;
     }
 
+    /**
+     * 关闭业务订单已取消/已过期但支付单仍为待支付的记录，避免“僵尸待支付单”。
+     */
+    public int closeStalePending(int limit) {
+        int closed = payOrderRepository.closeStalePending(limit);
+        if (closed > 0) {
+            log.info("payment reconcile closed stale pending pays: {}", closed);
+        }
+        return closed;
+    }
+
     public PaymentReconcileResult reconcile(int limit) {
         List<PaymentAnomaly> anomalies = payOrderRepository.findPaidAnomalies(limit);
         int fixed = 0;

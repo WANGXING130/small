@@ -37,6 +37,24 @@ groups:
           summary: "交易/库存对账发现异常"
           description: "Redis 秒杀库存与 DB 不一致或存在陈旧 PENDING"
 
+      - alert: OrderCloseDlq
+        expr: increase(order_close_dlq_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "延迟关单进入死信"
+          description: "关单消息重试耗尽，需要按 orderNo 人工重放"
+
+      - alert: OrderCloseMessageError
+        expr: increase(order_close_messages_total{result="ERROR"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "关单消息处理持续异常"
+          description: "关单消费异常持续 5 分钟，检查消费者与数据库状态"
+
       - alert: HighHttp5xx
         expr: |
           sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) by (job)

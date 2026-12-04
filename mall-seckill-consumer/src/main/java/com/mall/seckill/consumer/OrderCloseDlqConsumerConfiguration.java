@@ -41,7 +41,7 @@ public class OrderCloseDlqConsumerConfiguration {
             for (MessageExt message : messages) {
                 String topic = message.getTopic();
                 String orderNo = new String(message.getBody(), StandardCharsets.UTF_8);
-                int bizType = topic.contains("SECKILL") ? 2 : 1;
+                int bizType = resolveBizType(topic, properties);
                 deadRepository.insertIgnore(message.getMsgId(), topic, bizType, orderNo,
                         orderNo, "DLQ");
                 meterRegistry.counter("order_close_dlq_total",
@@ -54,5 +54,13 @@ public class OrderCloseDlqConsumerConfiguration {
         consumer.start();
         log.info("order close DLQ consumer started. group={}", group);
         return consumer;
+    }
+
+    /**
+     * DLQ topic 由消费组名生成，秒杀组名是小写；必须精确比较，避免误判为普通订单。
+     */
+    static int resolveBizType(String topic, SeckillProperties properties) {
+        String seckillDlqTopic = "%DLQ%" + properties.getClose().getSeckillConsumerGroup();
+        return seckillDlqTopic.equals(topic) ? 2 : 1;
     }
 }

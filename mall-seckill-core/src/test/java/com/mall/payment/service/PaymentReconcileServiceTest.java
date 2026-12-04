@@ -68,6 +68,14 @@ class PaymentReconcileServiceTest {
     }
 
     @Test
+    void shouldCloseStalePendingPayments() {
+        when(payOrderRepository.closeStalePending(200)).thenReturn(3);
+
+        assertThat(service.closeStalePending(200)).isEqualTo(3);
+        verify(payOrderRepository).closeStalePending(200);
+    }
+
+    @Test
     void shouldReturnZeroWhenNoAnomaly() {
         when(payOrderRepository.findPaidAnomalies(200)).thenReturn(List.of());
 

@@ -69,6 +69,16 @@ public class PaymentService {
             if (pay.status() == STATUS_REFUNDED) {
                 throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "订单已退款");
             }
+            // 订单被关单/退款后，不能继续返回之前的待支付单
+            if (order.status() == OrderStatus.PAID.getCode()) {
+                return toResponse(pay);
+            }
+            if (order.status() != OrderStatus.PENDING_PAYMENT.getCode()) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单不是待支付状态");
+            }
+            if (!order.expireTime().isAfter(LocalDateTime.now())) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已超时");
+            }
             return toResponse(pay);
         }
         if (order.status() == OrderStatus.PAID.getCode()) {
@@ -137,7 +147,7 @@ public class PaymentService {
      */
     @Transactional
     public RefundResponse refund(long userId, String payNo, String reason) {
-        PayOrder pay = payOrderRepository.findByPayNo(payNo)
+        PayOrder pay = payOrderRepository.findByPayNoForUpdate(payNo)
                 .filter(value -> value.userId() == userId)
                 .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
 

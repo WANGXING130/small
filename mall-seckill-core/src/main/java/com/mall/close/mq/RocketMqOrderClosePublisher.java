@@ -27,9 +27,11 @@ public class RocketMqOrderClosePublisher
 
     private static final Logger log = LoggerFactory.getLogger(RocketMqOrderClosePublisher.class);
     private static final String TAG = "CLOSE";
+    private static final long START_RETRY_MILLIS = 30_000L;
 
     private final SeckillProperties properties;
     private volatile DefaultMQProducer producer;
+    private volatile long nextStartAttemptAt;
 
     public RocketMqOrderClosePublisher(SeckillProperties properties) {
         this.properties = properties;
@@ -37,16 +39,47 @@ public class RocketMqOrderClosePublisher
 
     @Override
     public void afterPropertiesSet() {
-        DefaultMQProducer p = new DefaultMQProducer(properties.getClose().getProducerGroup());
-        p.setNamesrvAddr(properties.getMq().getNamesrv());
-        p.setSendMsgTimeout(3000);
-        p.setRetryTimesWhenSendFailed(1);
         try {
-            p.start();
-            this.producer = p;
-        } catch (Exception e) {
-            // MQ 不可用时不阻塞应用启动，消息由兜底 Job 补
-            log.error("order close producer start failed, fallback job will close orders", e);
+            producer();
+            log.info("order close producer started. group={}",
+                    properties.getClose().getProducerGroup());
+        } catch (RuntimeException e) {
+            // MQ 不可用时不阻塞应用启动；后续发送会按间隔重试，消息由兜底 Job 补
+            log.error("order close producer start failed, will retry on publish", e);
+        }
+    }
+
+    /**
+     * 懒启动 + 失败重试：broker 启动晚于应用时，不需要重启应用即可恢复投递。
+     */
+    private DefaultMQProducer producer() {
+        DefaultMQProducer current = producer;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            if (producer != null) {
+                return producer;
+            }
+            long now = System.currentTimeMillis();
+            if (now < nextStartAttemptAt) {
+                throw new IllegalStateException("order close producer is not started, retry later");
+            }
+            nextStartAttemptAt = now + START_RETRY_MILLIS;
+
+            DefaultMQProducer created = new DefaultMQProducer(
+                    properties.getClose().getProducerGroup());
+            created.setNamesrvAddr(properties.getMq().getNamesrv());
+            created.setSendMsgTimeout(3000);
+            created.setRetryTimesWhenSendFailed(1);
+            try {
+                created.start();
+                producer = created;
+                return created;
+            } catch (Exception e) {
+                created.shutdown();
+                throw new IllegalStateException("order close producer start failed", e);
+            }
         }
     }
 
@@ -58,10 +91,7 @@ public class RocketMqOrderClosePublisher
 
     @Override
     public void publish(int bizType, String orderNo, long delaySeconds) {
-        DefaultMQProducer p = producer;
-        if (p == null) {
-            throw new IllegalStateException("order close producer is not started");
-        }
+        DefaultMQProducer p = producer();
         String topic = bizType == OrderCreatedEvent.BIZ_SECKILL
                 ? properties.getClose().getSeckillTopic()
                 : properties.getClose().getNormalTopic();

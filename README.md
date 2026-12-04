@@ -79,7 +79,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**110 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 6 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+本地验证（2026-12-01）：**118 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 7 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
 
 手工：
 
@@ -154,9 +154,9 @@ seckill:
     max-retry: 5
     backoff-millis: 30000
   job:
-    close-interval-ms: 30000
+    close-interval-ms: 300000
     close-batch: 200
-    normal-close-interval-ms: 30000
+    normal-close-interval-ms: 300000
     normal-close-batch: 200
     recycle-interval-ms: 60000
     recycle-batch: 50
@@ -194,19 +194,19 @@ docker compose --profile monitoring up -d prometheus alertmanager
 ## 8. 已知边界（按业务取舍）
 
 - **发送失败/消息丢失**：state 保持 PENDING；恢复 Job 在 `timeout-millis` 后按 DB 事实重投，超过 `max-retry` 或活动结束后置 FAILED 并回补库存。
-- **MQ 不重试**：瞬时失败、解析失败、DB 抖动仍表现为 PENDING/FAILED，但由 pending 清单和恢复 Job 兜底。
+- **秒杀建单消费链路无 MQ 重试**：瞬时失败、解析失败、DB 抖动仍表现为 PENDING/FAILED，但由 pending 清单和恢复 Job 兜底；关单链路有独立 DLQ。
 - **锁忙**：消费者短暂重试，仍忙则保留 pending，不再直接丢账。
 - **锁租约**：DB 事务超过 lease 时可能有第二个消费者进入；state 要求 attempt 精确匹配 + DB 条件更新/唯一键兜底。
 - **state 缺失**：恢复 Job 以 pending 清单为凭据，幂等回补库存；查询可回落 DB。
 - **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
-- 无 DLQ 消费者；无 auto-rollback。
+- 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
 - 管理端无鉴权，`demo-setup` 仅 local profile。
 - 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；没有渠道回调、多 attempt、退款 outbox。
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
 - 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款/对账边界仍需后续补齐。
-- 关单以 RocketMQ 定时消息为主、Job 兜底；消息丢失/消费者停机时最长 5 分钟由 Job 关闭。
+- 关单以 RocketMQ 定时消息为主、Job 兜底；消息丢失/消费者停机时最长约 6 分钟（5 分钟扫描间隔 + 60s grace）由 Job 关闭。
 - Job 支持 Spring Scheduling 与 XXL-Job 双模式；xxl-job-admin 未包含在本仓库，需要外部部署。
 - 监控已接入 Prometheus/Alertmanager，但 Alertmanager receiver 是占位 webhook，未接真实通知渠道。
 

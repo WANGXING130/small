@@ -84,6 +84,18 @@ class PaymentServiceTest {
     }
 
     @Test
+    void shouldRejectCreateWhenOrderClosedEvenIfPendingPaymentExists() {
+        when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(2, future())));
+        when(payOrderRepository.findByBizOrder(1, ORDER_NO)).thenReturn(Optional.of(pay(0)));
+
+        assertThatThrownBy(() -> service.create(USER_ID, new CreatePaymentRequest(ORDER_NO)))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_STATUS_ILLEGAL));
+        verify(payOrderRepository, never()).insert(anyString(), anyInt(), anyString(),
+                anyLong(), any());
+    }
+
+    @Test
     void shouldRejectExpiredOrder() {
         when(orderGateway.find(ORDER_NO))
                 .thenReturn(Optional.of(order(0, LocalDateTime.now().minusMinutes(1))));
@@ -131,7 +143,7 @@ class PaymentServiceTest {
 
     @Test
     void shouldRefundPaidPayment() {
-        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(1)));
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(1)));
         when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
         when(payOrderRepository.markRefunded(PAY_NO)).thenReturn(1);
         when(orderGateway.markRefunded(1, ORDER_NO)).thenReturn(true);
@@ -146,7 +158,7 @@ class PaymentServiceTest {
 
     @Test
     void shouldReturnExistingRefundIdempotently() {
-        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(4)));
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(4)));
         when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(refund()));
 
         RefundResponse response = service.refund(USER_ID, PAY_NO, "again");
@@ -157,7 +169,7 @@ class PaymentServiceTest {
 
     @Test
     void shouldRejectRefundForUnpaidPayment() {
-        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(0)));
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(0)));
         when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.refund(USER_ID, PAY_NO, "x"))

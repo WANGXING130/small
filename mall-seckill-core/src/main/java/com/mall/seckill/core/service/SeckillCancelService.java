@@ -59,15 +59,22 @@ public class SeckillCancelService {
             return CloseResult.notDue(Duration.between(now, order.expireTime()).getSeconds());
         }
 
+        ExpiredOrder expired = new ExpiredOrder(order.orderNo(), order.attemptId(),
+                order.activityId(), order.skuId(), order.userId());
+        return cancelWithLock(expired);
+    }
+
+    /**
+     * 延迟关单和批量兜底共用同一套锁 + DB CAS + Redis 终态逻辑。
+     */
+    private CloseResult cancelWithLock(ExpiredOrder order) {
         String lockKey = keys.lockKey(order.activityId(), order.skuId(), order.userId());
         String token = UUID.randomUUID().toString();
         if (!lock.tryLock(lockKey, token)) {
             return CloseResult.retry();
         }
         try {
-            ExpiredOrder expired = new ExpiredOrder(order.orderNo(), order.attemptId(),
-                    order.activityId(), order.skuId(), order.userId());
-            if (!cancelTxService.cancel(expired)) {
+            if (!cancelTxService.cancel(order)) {
                 return CloseResult.skipped();
             }
             boolean ok = luaExecutor.markCancelled(order.activityId(), order.skuId(),
@@ -94,26 +101,12 @@ public class SeckillCancelService {
         List<ExpiredOrder> expired = orderRepository.findExpired(now, limit);
         int cancelled = 0;
         for (ExpiredOrder order : expired) {
-            String lockKey = keys.lockKey(order.activityId(), order.skuId(), order.userId());
-            String token = UUID.randomUUID().toString();
-            if (!lock.tryLock(lockKey, token)) {
-                continue;
-            }
             try {
-                if (!cancelTxService.cancel(order)) {
-                    continue;
+                if (cancelWithLock(order).status() == CloseResult.Status.CLOSED) {
+                    cancelled++;
                 }
-                boolean ok = luaExecutor.markCancelled(order.activityId(), order.skuId(),
-                        order.userId(), order.attemptId(), order.orderNo());
-                if (!ok) {
-                    log.warn("DB order cancelled but state is not SUCCESS/PENDING, skip Redis write. orderNo={}",
-                            order.orderNo());
-                }
-                cancelled++;
             } catch (RuntimeException e) {
                 log.error("cancel expired order failed, will retry next round. order={}", order, e);
-            } finally {
-                lock.unlock(lockKey, token);
             }
         }
         return cancelled;

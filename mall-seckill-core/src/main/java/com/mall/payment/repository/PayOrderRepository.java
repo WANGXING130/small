@@ -49,7 +49,17 @@ public class PayOrderRepository {
     }
 
     /**
-     * 同一业务订单的支付记录（历史多 attempt 数据取最新一条）。
+     * 退款前锁支付行：并发退款时后到的事务能看到前一个事务提交后的状态和退款记录。
+     */
+    public Optional<PayOrder> findByPayNoForUpdate(String payNo) {
+        List<PayOrder> list = jdbc.query(
+                "SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at "
+                        + "FROM pay_order WHERE pay_no = ? FOR UPDATE", MAPPER, payNo);
+        return list.stream().findFirst();
+    }
+
+    /**
+     * 同一业务订单的支付记录（唯一键保证只有一条）。
      */
     public Optional<PayOrder> findByBizOrder(int bizType, String orderNo) {
         List<PayOrder> list = jdbc.query(
@@ -66,6 +76,27 @@ public class PayOrderRepository {
 
     public int markRefunded(String payNo) {
         return jdbc.update("UPDATE pay_order SET status = 4 WHERE pay_no = ? AND status = 1", payNo);
+    }
+
+    /**
+     * 关闭僵尸待支付单：业务订单已取消/已支付/已过期或不存在。
+     */
+    public int closeStalePending(int limit) {
+        return jdbc.update(
+                "UPDATE pay_order SET status = 2 WHERE status = 0 AND id IN ("
+                        + "  SELECT id FROM ("
+                        + "    SELECT p.id FROM pay_order p"
+                        + "    LEFT JOIN oms_order o ON p.biz_type = 1 AND o.order_no = p.order_no"
+                        + "    LEFT JOIN seckill_order s ON p.biz_type = 2 AND s.order_no = p.order_no"
+                        + "    WHERE p.status = 0 AND ("
+                        + "      (p.biz_type = 1 AND (o.order_no IS NULL OR o.status <> 0"
+                        + "        OR o.expire_time <= NOW(3)))"
+                        + "      OR (p.biz_type = 2 AND (s.order_no IS NULL OR s.status <> 0"
+                        + "        OR s.expire_time <= NOW(3)))"
+                        + "    ) ORDER BY p.id LIMIT ?"
+                        + "  ) stale"
+                        + ")",
+                limit);
     }
 
     /**

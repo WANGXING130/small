@@ -122,7 +122,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - 启动后：
   - `localhost:18081/actuator/prometheus` 含 `seckill_job_runs_total`、`seckill_job_events_total`；
   - Prometheus 三个 target 均为 `up`；
-  - 6 条告警规则成功加载；
+  - 7 条告警规则成功加载；
   - Alertmanager `/-/ready` 返回 OK。
 
 ---

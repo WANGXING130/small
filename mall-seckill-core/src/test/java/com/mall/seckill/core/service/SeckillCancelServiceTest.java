@@ -1,6 +1,8 @@
 package com.mall.seckill.core.service;
 
+import com.mall.close.service.CloseResult;
 import com.mall.seckill.core.entity.ExpiredOrder;
+import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.redis.RedisDistributedLock;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.redis.SeckillLuaExecutor;
@@ -11,8 +13,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -69,6 +73,21 @@ class SeckillCancelServiceTest {
 
         assertThat(cancelled).isZero();
         verifyNoInteractions(luaExecutor);
+    }
+
+    @Test
+    void shouldCancelSingleExpiredOrder() {
+        SeckillOrder order = new SeckillOrder(1L, "S-1", "att-1", 1001L, 2001L, 9L, 1,
+                new BigDecimal("10.00"), new BigDecimal("10.00"), 0,
+                LocalDateTime.now().minusSeconds(1));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order));
+        when(cancelTxService.cancel(ORDER)).thenReturn(true);
+        when(luaExecutor.markCancelled(1001L, 2001L, 9L, "att-1", "S-1")).thenReturn(true);
+
+        CloseResult result = service.cancelOne("S-1");
+
+        assertThat(result.status()).isEqualTo(CloseResult.Status.CLOSED);
+        verify(luaExecutor).markCancelled(1001L, 2001L, 9L, "att-1", "S-1");
     }
 
     @Test

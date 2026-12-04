@@ -61,9 +61,12 @@ public class JobTasks {
         return run("payment-reconcile", () -> {
             PaymentReconcileResult result = paymentReconcileService.reconcile(
                     properties.getPayment().getReconcileBatch());
+            int staleClosed = paymentReconcileService.closeStalePending(
+                    properties.getPayment().getReconcileBatch());
             count("payment_anomaly", result.anomalies());
             count("payment_fixed", result.fixed());
             count("payment_needs_refund", result.needsRefund());
+            count("payment_stale_closed", staleClosed);
             return result;
         });
     }

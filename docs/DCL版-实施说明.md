@@ -177,14 +177,14 @@ seckill:
 4. **state 缺失**：Job 在用户锁内按 DB 事实补写终态或幂等回补库存；查询可回落 DB。stock key 已不存在时只清理 pending、不重建库存（FAILED/CANCELLED 回补同样遵守该规则）。
 5. **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
 6. **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
-7. **无 MQ 重试/DLQ**：瞬时失败仍表现为 PENDING/FAILED，由 Job 兜底；消费者异常仍直接 ACK。
+7. **秒杀建单消费链路无 MQ 重试/DLQ**：瞬时失败仍表现为 PENDING/FAILED，由 Job 兜底；消费者异常仍直接 ACK。延迟关单链路另有独立 DLQ。
 8. **pending 扫描窗口**：只扫描 `end_time > now - 1 天` 且已预热的活动；Job 长期停机超过该窗口时，残留 pending 依赖活动回收清理。
 
 ---
 
 ## 10. 本地验证（2026-12-01）
 
-- `mvn test`：**110 个单元测试通过**；
+- `mvn test`：**118 个单元测试通过**；
 - 真实 Redis 上验证修复 Lua 五个分支：缺失态回补、重复执行不重复回补、state 已存在跳过、补写 `SUCCESS`、stock key 缺失返回 2 不重建；
 - **消息丢失恢复演练**：停 broker → 下单返回 PENDING（DB 0 单、stock−1、pending 成员在）→ 启动 broker → Job 重投 → 消费者建单 → SUCCESS（实测约 19s）；终态后 pending/retry 清空、processed Set 命中；
 - 回归：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）通过；普通下单/超时关单/库存回收未改动。
