@@ -22,7 +22,7 @@ seckill-mall
 ## 2. 快速启动
 
 ```bash
-docker compose up -d --wait mysql redis rocketmq-namesrv rocketmq-broker
+docker compose up -d --wait mysql redis redis-lock rocketmq-namesrv rocketmq-broker
 mvn clean package
 npm install --prefix scripts --no-audit --no-fund
 ```
@@ -36,6 +36,9 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 ```
 
 > 本机 3306 被占用时 Docker MySQL 映射到 **3307**，应用默认连接 3307。
+
+> 锁使用独立的单节点 Redis `6380`（容器 `redis-lock`），主 Redis `6379` 继续存 stock/state/pending/token。
+> 锁 Redis 不做 HA、不持久化；它不可用时锁获取失败，由 DB 唯一键和状态机兜底。
 
 > 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务、V5 移除演示账号）。从旧版本升级需重建数据库：
 > `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
@@ -71,7 +74,7 @@ Authorization: Bearer <token>
 | state | `PENDING:<attempt>` / `SUCCESS:orderNo` / `FAILED` / `CANCELLED:orderNo` |
 | processed | `seckill:processed:{aid:skuId}` Set，member=attempt |
 | pending | `seckill:pending:{aid:skuId}` ZSet，member=`userId:attempt`，score=预占时间 |
-| 用户锁 | `seckill:lock:{userId}:{aid}:{skuId}`，SET NX PX，短暂重试、无等待/续期 |
+| 用户锁 | `seckill:lock:<activityId>:<skuId>:<userId>`，SET NX PX，短暂重试、无等待/续期，不做 hash tag |
 | 消费者 | 锁 + DCL + DB 事务；锁忙保留 pending，不写终态 |
 | 失败 | 先查 active 订单：有单 Success，无单 Failed |
 | 发送失败 | 保持 PENDING，由恢复 Job 按 DB 事实重投或置失败 |
@@ -100,7 +103,7 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**154 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 9 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+本地验证（2026-12-01）：**156 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 9 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
 
 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp clean test`。
 
@@ -190,6 +193,11 @@ seckill:
   lock:
     enabled: true
     lease-millis: 30000
+    redis:
+      host: localhost
+      port: 6380
+      database: 0
+      timeout-millis: 2000
   pending:
     timeout-millis: 15000
     scan-interval-ms: 30000
@@ -247,7 +255,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **锁租约**：DB 事务超过 lease 时可能有第二个消费者进入；state 要求 attempt 精确匹配 + DB 条件更新/唯一键兜底。
 - **state 缺失**：恢复 Job 以 pending 清单为凭据，幂等回补库存；查询可回落 DB。
 - **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
-- **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
+- **Redis 整体不可用**：主 Redis 不可用时秒杀状态/库存无法自愈；锁 Redis 是单节点、不做 HA，不可用时消费者/关单/恢复 Job 的锁获取失败，依赖 DB 唯一键和状态机兜底。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
 - 已接入 JWT + USER/ADMIN 角色；演示账号只在 `local` profile 创建，生产需通过运维流程创建管理员并注入 `JWT_SECRET`；Actuator 默认仅 ADMIN 可访问，`local` profile 才匿名开放，job/consumer 的 Actuator 仍需按网络策略收紧。
 - 应用层不做限流（含登录失败次数限制）；后续拆微服务时统一在网关实现。

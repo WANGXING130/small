@@ -40,7 +40,7 @@ class SeckillRefundStateServiceTest {
     private static final long ACTIVITY_ID = 1001L;
     private static final long SKU_ID = 2001L;
     private static final long USER_ID = 9L;
-    private static final String LOCK_KEY = "seckill:lock:" + USER_ID + ":" + ACTIVITY_ID + ":" + SKU_ID;
+    private static final String LOCK_KEY = "seckill:lock:" + ACTIVITY_ID + ":" + SKU_ID + ":" + USER_ID;
 
     @Mock
     private SeckillRefundTaskRepository taskRepository;

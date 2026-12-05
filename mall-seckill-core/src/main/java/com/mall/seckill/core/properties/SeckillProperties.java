@@ -399,6 +399,10 @@ public class SeckillProperties {
     public static class Lock {
         private boolean enabled = true;
         private long leaseMillis = 30000;
+        /**
+         * 专用锁 Redis：单节点，仅存放 seckill:lock:*，不参与库存 Lua。
+         */
+        private LockRedis redis = new LockRedis();
 
         public boolean isEnabled() {
             return enabled;
@@ -414,6 +418,62 @@ public class SeckillProperties {
 
         public void setLeaseMillis(long leaseMillis) {
             this.leaseMillis = leaseMillis;
+        }
+
+        public LockRedis getRedis() {
+            return redis;
+        }
+
+        public void setRedis(LockRedis redis) {
+            this.redis = redis;
+        }
+
+        public static class LockRedis {
+            private String host = "localhost";
+            private int port = 6380;
+            private String password;
+            private int database = 0;
+            private long timeoutMillis = 2000;
+
+            public String getHost() {
+                return host;
+            }
+
+            public void setHost(String host) {
+                this.host = host;
+            }
+
+            public int getPort() {
+                return port;
+            }
+
+            public void setPort(int port) {
+                this.port = port;
+            }
+
+            public String getPassword() {
+                return password;
+            }
+
+            public void setPassword(String password) {
+                this.password = password;
+            }
+
+            public int getDatabase() {
+                return database;
+            }
+
+            public void setDatabase(int database) {
+                this.database = database;
+            }
+
+            public long getTimeoutMillis() {
+                return timeoutMillis;
+            }
+
+            public void setTimeoutMillis(long timeoutMillis) {
+                this.timeoutMillis = timeoutMillis;
+            }
         }
     }
 

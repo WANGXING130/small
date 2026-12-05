@@ -59,6 +59,11 @@ seckill:
   lock:
     enabled: true
     lease-millis: 30000
+    redis:
+      host: localhost
+      port: 6380
+      database: 0
+      timeout-millis: 2000
   pending:
     timeout-millis: 15000
     scan-interval-ms: 30000

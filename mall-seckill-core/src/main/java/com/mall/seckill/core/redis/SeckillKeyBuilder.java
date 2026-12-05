@@ -39,7 +39,8 @@ public class SeckillKeyBuilder {
     }
 
     public String lockKey(long activityId, long skuId, long userId) {
-        return "seckill:lock:" + userId + ":" + activityId + ":" + skuId;
+        // 锁不参与 Lua，不使用 hash tag；activity-first 便于排查，且与参数顺序一致
+        return "seckill:lock:" + activityId + ":" + skuId + ":" + userId;
     }
 
     public String activityKey(long activityId) {
