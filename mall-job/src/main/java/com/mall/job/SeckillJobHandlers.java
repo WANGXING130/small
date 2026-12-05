@@ -34,6 +34,18 @@ public class SeckillJobHandlers {
                 result.anomalies(), result.fixed(), result.needsRefund());
     }
 
+    @XxlJob("seckillRefundState")
+    public void processSeckillRefundStates() {
+        int count = tasks.processSeckillRefundStates();
+        XxlJobHelper.log("seckill refund state success={}", count);
+    }
+
+    @XxlJob("seckillRefundStateRetry")
+    public void retryDeadSeckillRefundStates() {
+        int count = tasks.retryDeadSeckillRefundStates();
+        XxlJobHelper.log("dead seckill refund state retry success={}", count);
+    }
+
     @XxlJob("seckillTradeReconcile")
     public void reconcileTradeState() {
         TradeReconcileResult result = tasks.reconcileTrade();

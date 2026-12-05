@@ -27,6 +27,7 @@ public class SeckillLuaExecutor {
     private final DefaultRedisScript<Long> successScript;
     private final DefaultRedisScript<Long> failScript;
     private final DefaultRedisScript<Long> cancelScript;
+    private final DefaultRedisScript<Long> refundScript;
     private final DefaultRedisScript<Long> repairScript;
 
     public SeckillLuaExecutor(StringRedisTemplate redis, SeckillKeyBuilder keys,
@@ -38,6 +39,7 @@ public class SeckillLuaExecutor {
         this.successScript = loadScript("lua/seckill_state_success.lua", Long.class);
         this.failScript = loadScript("lua/seckill_state_fail.lua", Long.class);
         this.cancelScript = loadScript("lua/seckill_state_cancel.lua", Long.class);
+        this.refundScript = loadScript("lua/seckill_state_refund.lua", Long.class);
         this.repairScript = loadScript("lua/seckill_state_repair.lua", Long.class);
     }
 
@@ -89,6 +91,21 @@ public class SeckillLuaExecutor {
                         keys.pendingKey(activityId, skuId),
                         keys.pendingRetryKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
+                String.valueOf(processedTtlSeconds()));
+        return result != null && result == 1L;
+    }
+
+    /**
+     * 秒杀退款终态：只改 Redis state/processed/pending，不改秒杀 stock。
+     */
+    public boolean markRefunded(long activityId, long skuId, long userId, String attempt, String orderNo) {
+        Long result = redis.execute(refundScript,
+                List.of(keys.stockKey(activityId, skuId),
+                        keys.stateKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId),
+                        keys.pendingRetryKey(activityId, skuId)),
+                String.valueOf(userId), attempt == null ? "" : attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
     }

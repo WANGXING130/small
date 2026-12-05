@@ -37,6 +37,24 @@ groups:
           summary: "交易/库存对账发现异常"
           description: "Redis 秒杀库存与 DB 不一致或存在陈旧 PENDING"
 
+      - alert: SeckillRefundStateDead
+        expr: increase(seckill_refund_state_total{result="dead"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "秒杀退款 Redis 状态修复任务进入死信"
+          description: "退款已成功但 Redis 状态无法修复，需要检查 Redis/锁或人工重放"
+
+      - alert: SeckillRefundStateDeadPermanent
+        expr: increase(seckill_refund_state_total{result="dead_permanent"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "秒杀退款状态任务存在永久死信"
+          description: "订单状态或秒杀 state 已永久不匹配，自动重试已停止，需要人工处理"
+
       - alert: OrderCloseDlq
         expr: increase(order_close_dlq_total[5m]) > 0
         for: 1m

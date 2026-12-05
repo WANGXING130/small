@@ -68,7 +68,10 @@ public class SeckillOrderApplicationService {
         if (existing.isPresent()) {
             StateSnapshot state = existing.get();
             boolean retryable;
-            if (state.status() == SeckillStateStatus.PENDING || state.status() == SeckillStateStatus.SUCCESS) {
+            if (state.status() == SeckillStateStatus.PENDING
+                    || state.status() == SeckillStateStatus.SUCCESS
+                    || state.status() == SeckillStateStatus.REFUNDED) {
+                // 已退款是终态：退款只回补普通库存，不恢复秒杀购买资格
                 retryable = false;
             } else {
                 Optional<SeckillActivityGuard.ActivityWindow> window = activityGuard.getWindow(activityId);
@@ -133,9 +136,11 @@ public class SeckillOrderApplicationService {
         Optional<SeckillOrder> order = orderRepository.findLatestByActivitySkuUser(activityId, skuId, userId);
         if (order.isPresent()) {
             OrderStatus status = OrderStatus.fromCode(order.get().status());
-            String result = (status == OrderStatus.CANCELLED || status == OrderStatus.REFUNDED)
-                    ? SeckillStateStatus.CANCELLED.name()
-                    : SeckillStateStatus.SUCCESS.name();
+            String result = switch (status) {
+                case CANCELLED -> SeckillStateStatus.CANCELLED.name();
+                case REFUNDED -> SeckillStateStatus.REFUNDED.name();
+                default -> SeckillStateStatus.SUCCESS.name();
+            };
             return new SeckillResultResponse(result, order.get().orderNo(), null,
                     System.currentTimeMillis());
         }

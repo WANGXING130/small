@@ -510,9 +510,10 @@ public class SeckillProperties {
     public static class Payment {
         private long reconcileIntervalMs = 60000;
         private int reconcileBatch = 200;
-
-
-
+        private long refundStateIntervalMs = 30000;
+        private int refundStateBatch = 100;
+        private int refundStateMaxAttempts = 5;
+        private long refundStateBackoffSeconds = 30;
 
         public long getReconcileIntervalMs() {
             return reconcileIntervalMs;
@@ -530,9 +531,37 @@ public class SeckillProperties {
             this.reconcileBatch = reconcileBatch;
         }
 
+        public long getRefundStateIntervalMs() {
+            return refundStateIntervalMs;
+        }
 
+        public void setRefundStateIntervalMs(long refundStateIntervalMs) {
+            this.refundStateIntervalMs = refundStateIntervalMs;
+        }
 
+        public int getRefundStateBatch() {
+            return refundStateBatch;
+        }
 
+        public void setRefundStateBatch(int refundStateBatch) {
+            this.refundStateBatch = refundStateBatch;
+        }
+
+        public int getRefundStateMaxAttempts() {
+            return refundStateMaxAttempts;
+        }
+
+        public void setRefundStateMaxAttempts(int refundStateMaxAttempts) {
+            this.refundStateMaxAttempts = refundStateMaxAttempts;
+        }
+
+        public long getRefundStateBackoffSeconds() {
+            return refundStateBackoffSeconds;
+        }
+
+        public void setRefundStateBackoffSeconds(long refundStateBackoffSeconds) {
+            this.refundStateBackoffSeconds = refundStateBackoffSeconds;
+        }
     }
 
     /**

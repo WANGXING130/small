@@ -177,6 +177,36 @@ class SeckillPendingRecoveryServiceTest {
     }
 
     @Test
+    void shouldRepairMissingStateAsRefundedWithoutRestoringStock() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.empty());
+        when(orderRepository.findByAttemptId(ATTEMPT)).thenReturn(Optional.of(order(3)));
+        when(lock.tryLock(anyString(), anyString())).thenReturn(true);
+        when(luaExecutor.repairMissingReservation(ACTIVITY_ID, SKU_ID, USER_ID, ATTEMPT,
+                "REFUNDED:S-1", false)).thenReturn(1);
+
+        int handled = service.recover(200);
+
+        assertThat(handled).isEqualTo(1);
+        verify(luaExecutor).repairMissingReservation(ACTIVITY_ID, SKU_ID, USER_ID, ATTEMPT,
+                "REFUNDED:S-1", false);
+    }
+
+    @Test
+    void shouldTransitionPendingToRefundedWithoutRestoringStock() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.of(PENDING));
+        when(orderRepository.findByAttemptId(ATTEMPT)).thenReturn(Optional.of(order(3)));
+        when(luaExecutor.markRefunded(ACTIVITY_ID, SKU_ID, USER_ID, ATTEMPT, "S-1")).thenReturn(true);
+
+        int handled = service.recover(200);
+
+        assertThat(handled).isEqualTo(1);
+        verify(luaExecutor).markRefunded(ACTIVITY_ID, SKU_ID, USER_ID, ATTEMPT, "S-1");
+        verify(luaExecutor, never()).markCancelled(anyLong(), anyLong(), anyLong(),
+                anyString(), anyString());
+        verifyNoInteractions(publisher);
+    }
+
+    @Test
     void shouldKeepMemberWhenRepairLockBusy() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.empty());
         when(lock.tryLock(anyString(), anyString())).thenReturn(false);

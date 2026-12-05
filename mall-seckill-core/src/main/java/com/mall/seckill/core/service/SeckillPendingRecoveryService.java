@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * pending 超时恢复 Job：
  * - 以数据库订单为事实，修复 Redis 与 DB 之间的漂移；
- * - DB 有单 -> 补写 SUCCESS / CANCELLED；
+ * - DB 有单 -> 补写 SUCCESS / CANCELLED / REFUNDED（退款不回补秒杀库存）；
  * - DB 无单 -> 有界重投，超过上限或活动结束后置 FAILED 并回补库存；
  * - state 已缺失 -> 用 pending 清单作为凭据，幂等回补库存。
  *
@@ -240,6 +240,11 @@ public class SeckillPendingRecoveryService {
                     // 取消时 state 已缺失，Redis 库存当时没回补，这里补上
                     targetState = "CANCELLED:" + order.orderNo();
                     orderNo = order.orderNo();
+                } else if (isRefunded(order.status())) {
+                    // 退款只回补普通库存，不把商品放回秒杀池
+                    targetState = "REFUNDED:" + order.orderNo();
+                    restoreStock = false;
+                    orderNo = order.orderNo();
                 }
             } else {
                 Optional<SeckillOrder> active;
@@ -294,6 +299,8 @@ public class SeckillPendingRecoveryService {
                 transitionSuccess(activityId, skuId, userId, attempt, order.orderNo());
             } else if (isCancelled(order.status())) {
                 transitionCancelled(activityId, skuId, userId, attempt, order.orderNo());
+            } else if (isRefunded(order.status())) {
+                transitionRefunded(activityId, skuId, userId, attempt, order.orderNo());
             } else {
                 clearMember(activityId, skuId, member);
             }
@@ -347,6 +354,8 @@ public class SeckillPendingRecoveryService {
                     transitionSuccess(activityId, skuId, userId, attempt, byAttempt.get().orderNo());
                 } else if (isCancelled(byAttempt.get().status())) {
                     transitionCancelled(activityId, skuId, userId, attempt, byAttempt.get().orderNo());
+                } else if (isRefunded(byAttempt.get().status())) {
+                    transitionRefunded(activityId, skuId, userId, attempt, byAttempt.get().orderNo());
                 } else {
                     clearMember(activityId, skuId, member);
                 }
@@ -411,6 +420,18 @@ public class SeckillPendingRecoveryService {
         }
     }
 
+    private void transitionRefunded(long activityId, long skuId, long userId,
+                                    String attempt, String orderNo) {
+        try {
+            boolean ok = luaExecutor.markRefunded(activityId, skuId, userId, attempt, orderNo);
+            if (!ok) {
+                log.warn("mark REFUNDED skipped, state changed. attempt={}, orderNo={}", attempt, orderNo);
+            }
+        } catch (RuntimeException e) {
+            log.error("mark REFUNDED failed. attempt={}, orderNo={}", attempt, orderNo, e);
+        }
+    }
+
     private void transitionFailure(long activityId, long skuId, long userId, String attempt) {
         try {
             boolean ok = luaExecutor.markFailed(activityId, skuId, userId, attempt);
@@ -463,6 +484,10 @@ public class SeckillPendingRecoveryService {
     }
 
     private static boolean isCancelled(int status) {
-        return status == OrderStatus.CANCELLED.getCode() || status == OrderStatus.REFUNDED.getCode();
+        return status == OrderStatus.CANCELLED.getCode();
+    }
+
+    private static boolean isRefunded(int status) {
+        return status == OrderStatus.REFUNDED.getCode();
     }
 }

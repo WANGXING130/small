@@ -10,6 +10,7 @@ import com.mall.payment.entity.PayRefund;
 import com.mall.payment.entity.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
+import com.mall.seckill.core.service.SeckillRefundStateService;
 import com.mall.trade.service.RefundStockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,13 +53,15 @@ class PaymentServiceTest {
     private RefundNoGenerator refundNoGenerator;
     @Mock
     private RefundStockService refundStockService;
+    @Mock
+    private SeckillRefundStateService seckillRefundStateService;
 
     private PaymentService service;
 
     @BeforeEach
     void setUp() {
         service = new PaymentService(payOrderRepository, payRefundRepository, orderGateway,
-                payNoGenerator, refundNoGenerator, refundStockService);
+                payNoGenerator, refundNoGenerator, refundStockService, seckillRefundStateService);
     }
 
     @Test
@@ -110,8 +113,8 @@ class PaymentServiceTest {
 
     @Test
     void shouldPayPendingOrder() {
-        when(payOrderRepository.findByPayNo(PAY_NO))
-                .thenReturn(Optional.of(pay(0)), Optional.of(pay(1)));
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(0)));
+        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(1)));
         when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(0, future())));
         when(orderGateway.markPaid(1, ORDER_NO)).thenReturn(true);
         when(payOrderRepository.markPaid(PAY_NO)).thenReturn(1);
@@ -125,7 +128,7 @@ class PaymentServiceTest {
 
     @Test
     void shouldReturnPaidPaymentIdempotently() {
-        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(1)));
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(1)));
 
         PaymentResponse response = service.pay(USER_ID, PAY_NO);
 
@@ -135,7 +138,7 @@ class PaymentServiceTest {
 
     @Test
     void shouldRejectPayWhenOrderClosed() {
-        when(payOrderRepository.findByPayNo(PAY_NO)).thenReturn(Optional.of(pay(0)));
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(0)));
         when(orderGateway.find(ORDER_NO)).thenReturn(Optional.of(order(2, future())));
 
         assertThatThrownBy(() -> service.pay(USER_ID, PAY_NO))
@@ -157,7 +160,42 @@ class PaymentServiceTest {
         assertThat(response.refundNo()).isEqualTo("R-1");
         assertThat(response.status()).isEqualTo("SUCCESS");
         verify(refundStockService).restore(1, ORDER_NO);
+        verify(seckillRefundStateService, never()).schedule(anyString(), anyString());
         verify(payRefundRepository).insert("R-1", PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "test");
+    }
+
+    @Test
+    void shouldScheduleRefundStateForSeckillOrder() {
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO))
+                .thenReturn(Optional.of(pay(1, PaymentOrderGateway.BIZ_SECKILL)));
+        when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
+        when(payOrderRepository.markRefunded(PAY_NO)).thenReturn(1);
+        when(orderGateway.markRefunded(PaymentOrderGateway.BIZ_SECKILL, ORDER_NO)).thenReturn(true);
+        when(refundNoGenerator.next()).thenReturn("R-1");
+
+        RefundResponse response = service.refund(USER_ID, PAY_NO, "test");
+
+        assertThat(response.refundNo()).isEqualTo("R-1");
+        verify(refundStockService).restore(PaymentOrderGateway.BIZ_SECKILL, ORDER_NO);
+        verify(seckillRefundStateService).schedule("R-1", ORDER_NO);
+        verify(payRefundRepository).insert("R-1", PAY_NO, PaymentOrderGateway.BIZ_SECKILL,
+                ORDER_NO, USER_ID, AMOUNT, "test");
+    }
+
+    @Test
+    void shouldRollbackRefundWhenBusinessOrderCannotBeRefunded() {
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO)).thenReturn(Optional.of(pay(1)));
+        when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
+        when(payOrderRepository.markRefunded(PAY_NO)).thenReturn(1);
+        when(orderGateway.markRefunded(1, ORDER_NO)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.refund(USER_ID, PAY_NO, "test"))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_STATUS_ILLEGAL));
+        verify(refundStockService, never()).restore(anyInt(), anyString());
+        verify(payRefundRepository, never()).insert(anyString(), anyString(), anyInt(), anyString(),
+                anyLong(), any(), anyString());
+        verify(seckillRefundStateService, never()).schedule(anyString(), anyString());
     }
 
     @Test
@@ -188,7 +226,11 @@ class PaymentServiceTest {
     }
 
     private static PayOrder pay(int status) {
-        return new PayOrder(1L, PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, status,
+        return pay(status, PaymentOrderGateway.BIZ_NORMAL);
+    }
+
+    private static PayOrder pay(int status, int bizType) {
+        return new PayOrder(1L, PAY_NO, bizType, ORDER_NO, USER_ID, AMOUNT, status,
                 status == 1 ? LocalDateTime.now() : null, LocalDateTime.now());
     }
 

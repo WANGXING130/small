@@ -7,5 +7,6 @@ public enum SeckillStateStatus {
     PENDING,
     SUCCESS,
     FAILED,
-    CANCELLED
+    CANCELLED,
+    REFUNDED
 }

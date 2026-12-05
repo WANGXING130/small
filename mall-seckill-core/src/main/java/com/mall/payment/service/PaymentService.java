@@ -11,9 +11,8 @@ import com.mall.payment.entity.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
 import com.mall.seckill.api.enums.OrderStatus;
+import com.mall.seckill.core.service.SeckillRefundStateService;
 import com.mall.trade.service.RefundStockService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,8 +28,6 @@ import java.util.Optional;
 @Service
 public class PaymentService {
 
-    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
-
     private static final int STATUS_PENDING = 0;
     private static final int STATUS_PAID = 1;
     private static final int STATUS_REFUNDED = 4;
@@ -41,19 +38,22 @@ public class PaymentService {
     private final PayNoGenerator payNoGenerator;
     private final RefundNoGenerator refundNoGenerator;
     private final RefundStockService refundStockService;
+    private final SeckillRefundStateService seckillRefundStateService;
 
     public PaymentService(PayOrderRepository payOrderRepository,
                           PayRefundRepository payRefundRepository,
                           PaymentOrderGateway orderGateway,
                           PayNoGenerator payNoGenerator,
                           RefundNoGenerator refundNoGenerator,
-                          RefundStockService refundStockService) {
+                          RefundStockService refundStockService,
+                          SeckillRefundStateService seckillRefundStateService) {
         this.payOrderRepository = payOrderRepository;
         this.payRefundRepository = payRefundRepository;
         this.orderGateway = orderGateway;
         this.payNoGenerator = payNoGenerator;
         this.refundNoGenerator = refundNoGenerator;
         this.refundStockService = refundStockService;
+        this.seckillRefundStateService = seckillRefundStateService;
     }
 
     @Transactional
@@ -113,7 +113,8 @@ public class PaymentService {
      */
     @Transactional
     public PaymentResponse pay(long userId, String payNo) {
-        PayOrder pay = payOrderRepository.findByPayNo(payNo)
+        // 与退款统一按 pay row -> order row 的加锁顺序，避免 pay/refund 互相死锁
+        PayOrder pay = payOrderRepository.findByPayNoForUpdate(payNo)
                 .filter(value -> value.userId() == userId)
                 .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
         if (pay.status() == STATUS_PAID) {
@@ -173,12 +174,20 @@ public class PaymentService {
             throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL);
         }
         if (!orderGateway.markRefunded(pay.bizType(), pay.orderNo())) {
-            log.warn("refund succeeded but business order not refundable. orderNo={}", pay.orderNo());
-        } else {
-            // 已支付退款只回补普通库存，不把商品放回秒杀池；失败会连同退款一起回滚
-            refundStockService.restore(pay.bizType(), pay.orderNo());
+            // 业务订单已不是已支付状态：整笔退款回滚，避免支付单退款/退款记录与业务订单不一致
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "业务订单状态已变化，退款失败");
         }
+        // 已支付退款只回补普通库存，不把商品放回秒杀池；失败会连同退款一起回滚
+        refundStockService.restore(pay.bizType(), pay.orderNo());
 
+        if (pay.bizType() == PaymentOrderGateway.BIZ_SECKILL) {
+            // 秒杀退款：只回补普通库存，Redis state 在事务提交后改成 REFUNDED
+            String refundNo = refundNoGenerator.next();
+            seckillRefundStateService.schedule(refundNo, pay.orderNo());
+            payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
+                    pay.amount(), reason);
+            return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");
+        }
         String refundNo = refundNoGenerator.next();
         payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
                 pay.amount(), reason);

@@ -50,6 +50,30 @@ public class SeckillJobScheduler {
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.payment.refund-state-interval-ms:30000}")
+    public void processSeckillRefundStates() {
+        try {
+            int count = tasks.processSeckillRefundStates();
+            if (count > 0) {
+                log.info("seckill refund state tasks finished, success={}", count);
+            }
+        } catch (Exception e) {
+            log.error("seckill refund state job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.payment.refund-state-retry-interval-ms:300000}")
+    public void retryDeadSeckillRefundStates() {
+        try {
+            int count = tasks.retryDeadSeckillRefundStates();
+            if (count > 0) {
+                log.info("dead seckill refund state retry finished, success={}", count);
+            }
+        } catch (Exception e) {
+            log.error("dead seckill refund state retry job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.job.trade-reconcile-interval-ms:60000}")
     public void reconcileTradeState() {
         try {

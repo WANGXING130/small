@@ -6,6 +6,7 @@ import com.mall.seckill.core.entity.TradeReconcileResult;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
+import com.mall.seckill.core.service.SeckillRefundStateService;
 import com.mall.seckill.core.service.SeckillStockRecycleService;
 import com.mall.seckill.core.service.TradeReconcileService;
 import com.mall.trade.service.NormalOrderTimeoutService;
@@ -27,6 +28,7 @@ public class JobTasks {
     private final SeckillStockRecycleService stockRecycleService;
     private final SeckillPendingRecoveryService pendingRecoveryService;
     private final PaymentReconcileService paymentReconcileService;
+    private final SeckillRefundStateService seckillRefundStateService;
     private final TradeReconcileService tradeReconcileService;
     private final SeckillProperties properties;
     private final MeterRegistry meterRegistry;
@@ -36,6 +38,7 @@ public class JobTasks {
                     SeckillStockRecycleService stockRecycleService,
                     SeckillPendingRecoveryService pendingRecoveryService,
                     PaymentReconcileService paymentReconcileService,
+                    SeckillRefundStateService seckillRefundStateService,
                     TradeReconcileService tradeReconcileService,
                     SeckillProperties properties,
                     MeterRegistry meterRegistry) {
@@ -44,6 +47,7 @@ public class JobTasks {
         this.stockRecycleService = stockRecycleService;
         this.pendingRecoveryService = pendingRecoveryService;
         this.paymentReconcileService = paymentReconcileService;
+        this.seckillRefundStateService = seckillRefundStateService;
         this.tradeReconcileService = tradeReconcileService;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
@@ -68,6 +72,24 @@ public class JobTasks {
             count("payment_needs_refund", result.needsRefund());
             count("payment_stale_closed", staleClosed);
             return result;
+        });
+    }
+
+    public int processSeckillRefundStates() {
+        return run("seckill-refund-state", () -> {
+            int count = seckillRefundStateService.processPending(
+                    properties.getPayment().getRefundStateBatch());
+            count("seckill_refund_state_success", count);
+            return count;
+        });
+    }
+
+    public int retryDeadSeckillRefundStates() {
+        return run("seckill-refund-state-dead-retry", () -> {
+            int count = seckillRefundStateService.retryDead(
+                    properties.getPayment().getRefundStateBatch());
+            count("seckill_refund_state_dead_retry_success", count);
+            return count;
         });
     }
 

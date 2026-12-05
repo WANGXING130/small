@@ -51,6 +51,8 @@ seckill:
 |---|---|
 | `seckillPendingRecovery` | pending 恢复 |
 | `seckillPaymentReconcile` | 支付对账 |
+| `seckillRefundState` | 秒杀退款 Redis 终态修复 |
+| `seckillRefundStateRetry` | 瞬时死信任务重试 |
 | `seckillTradeReconcile` | 交易/库存对账 |
 | `seckillCloseOrders` | 秒杀超时关单 |
 | `normalOrderClose` | 普通订单超时关单 |
@@ -112,17 +114,19 @@ docker compose --profile monitoring up -d prometheus alertmanager
 | `SeckillJobFailed` | 5 分钟内 Job 失败次数 > 0 |
 | `PaymentReconcileAnomaly` | 支付对账异常新增 |
 | `TradeReconcileAnomaly` | 交易/库存对账异常新增 |
+| `SeckillRefundStateDead` | 秒杀退款 Redis 状态任务进入死信 |
+| `SeckillRefundStateDeadPermanent` | 死信原因变为永久不匹配，停止自动重试 |
 | `HighHttp5xx` | 5 分钟 5xx 比例 > 5% |
 
 ---
 
 ## 4. 本地验证
 
-- `mvn test`：JobTasks 3 个单测（成功/失败/事件指标）；
+- `mvn test`：JobTasks 5 个单测（成功/失败/事件指标、退款状态修复/死信重试）；
 - 启动后：
   - `localhost:18081/actuator/prometheus` 含 `seckill_job_runs_total`、`seckill_job_events_total`；
   - Prometheus 三个 target 均为 `up`；
-  - 7 条告警规则成功加载；
+  - 9 条告警规则成功加载；
   - Alertmanager `/-/ready` 返回 OK。
 
 ---

@@ -6,6 +6,7 @@ package com.mall.seckill.core.state;
  * SUCCESS:orderNo
  * FAILED
  * CANCELLED:orderNo
+ * REFUNDED:orderNo
  *
  * PENDING 记录发起预占的 attempt，便于回查/补偿判断归属；
  * 终态仍然只依赖 orderNo。
@@ -28,6 +29,7 @@ public record StateSnapshot(SeckillStateStatus status, String orderNo, String at
             case "SUCCESS" -> new StateSnapshot(SeckillStateStatus.SUCCESS, tail, null);
             case "FAILED" -> new StateSnapshot(SeckillStateStatus.FAILED, null, null);
             case "CANCELLED" -> new StateSnapshot(SeckillStateStatus.CANCELLED, tail, null);
+            case "REFUNDED" -> new StateSnapshot(SeckillStateStatus.REFUNDED, tail, null);
             default -> throw new IllegalStateException("unknown seckill state: " + raw);
         };
     }
@@ -35,6 +37,7 @@ public record StateSnapshot(SeckillStateStatus status, String orderNo, String at
     public boolean isTerminal() {
         return status == SeckillStateStatus.SUCCESS
                 || status == SeckillStateStatus.FAILED
-                || status == SeckillStateStatus.CANCELLED;
+                || status == SeckillStateStatus.CANCELLED
+                || status == SeckillStateStatus.REFUNDED;
     }
 }

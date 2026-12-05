@@ -31,6 +31,14 @@ class StateSnapshotTest {
     }
 
     @Test
+    void shouldParseRefundedAsTerminal() {
+        StateSnapshot snapshot = StateSnapshot.parse("REFUNDED:order-4");
+        assertThat(snapshot.status()).isEqualTo(SeckillStateStatus.REFUNDED);
+        assertThat(snapshot.orderNo()).isEqualTo("order-4");
+        assertThat(snapshot.isTerminal()).isTrue();
+    }
+
+    @Test
     void shouldRejectUnknownState() {
         assertThatThrownBy(() -> StateSnapshot.parse("BROKEN"))
                 .isInstanceOf(IllegalStateException.class);

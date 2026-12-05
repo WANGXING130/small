@@ -78,6 +78,11 @@ seckill:
   payment:
     reconcile-interval-ms: 60000
     reconcile-batch: 200
+    refund-state-interval-ms: 30000
+    refund-state-retry-interval-ms: 300000
+    refund-state-batch: 100
+    refund-state-max-attempts: 5
+    refund-state-backoff-seconds: 30
 
 server:
   port: 18081

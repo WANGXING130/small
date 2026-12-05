@@ -6,6 +6,7 @@ import com.mall.seckill.core.entity.TradeReconcileResult;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
+import com.mall.seckill.core.service.SeckillRefundStateService;
 import com.mall.seckill.core.service.SeckillStockRecycleService;
 import com.mall.seckill.core.service.TradeReconcileService;
 import com.mall.trade.service.NormalOrderTimeoutService;
@@ -34,6 +35,8 @@ class JobTasksTest {
     @Mock
     private PaymentReconcileService paymentReconcileService;
     @Mock
+    private SeckillRefundStateService seckillRefundStateService;
+    @Mock
     private TradeReconcileService tradeReconcileService;
 
     private final SeckillProperties properties = new SeckillProperties();
@@ -43,7 +46,7 @@ class JobTasksTest {
     @BeforeEach
     void setUp() {
         tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
-                pendingRecoveryService, paymentReconcileService,
+                pendingRecoveryService, paymentReconcileService, seckillRefundStateService,
                 tradeReconcileService, properties, registry);
     }
 
@@ -73,6 +76,32 @@ class JobTasksTest {
 
         assertThat(registry.find("seckill_job_runs_total")
                 .tags("job", "seckill-close", "result", "error").counter().count())
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    void shouldProcessSeckillRefundStates() {
+        when(seckillRefundStateService.processPending(
+                properties.getPayment().getRefundStateBatch())).thenReturn(2);
+
+        int count = tasks.processSeckillRefundStates();
+
+        assertThat(count).isEqualTo(2);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "seckill_refund_state_success").counter().count())
+                .isEqualTo(2.0);
+    }
+
+    @Test
+    void shouldRetryDeadSeckillRefundStates() {
+        when(seckillRefundStateService.retryDead(
+                properties.getPayment().getRefundStateBatch())).thenReturn(1);
+
+        int count = tasks.retryDeadSeckillRefundStates();
+
+        assertThat(count).isEqualTo(1);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "seckill_refund_state_dead_retry_success").counter().count())
                 .isEqualTo(1.0);
     }
 

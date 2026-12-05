@@ -37,7 +37,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 
 > 本机 3306 被占用时 Docker MySQL 映射到 **3307**，应用默认连接 3307。
 
-> 迁移已压缩为 `V1__init_schema.sql`（V2 为关单死信表，V3 为登录用户表）。从旧版本升级需重建数据库：
+> 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务）。从旧版本升级需重建数据库：
 > `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
 > 否则 Flyway 会因历史版本文件缺失而校验失败。
 
@@ -99,7 +99,7 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**130 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 7 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+本地验证（2026-12-01）：**154 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 9 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
 
 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp clean test`。
 
@@ -210,6 +210,11 @@ seckill:
   payment:
     reconcile-interval-ms: 60000
     reconcile-batch: 200
+    refund-state-interval-ms: 30000
+    refund-state-retry-interval-ms: 300000
+    refund-state-batch: 100
+    refund-state-max-attempts: 5
+    refund-state-backoff-seconds: 30
   close:
     mq-enabled: true
     normal-topic: ORDER_CLOSE_NORMAL
@@ -246,7 +251,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
 - 已接入 JWT + USER/ADMIN 角色；演示账号仅用于本地，生产需替换密码与 `JWT_SECRET`；Actuator 端点当前对本地开放，生产需按网络策略收紧。
-- 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；退款成功只回补普通库存 `inv_stock`，不回补秒杀库存/资格；没有渠道回调、多 attempt、退款 outbox。
+- 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；退款成功只回补普通库存 `inv_stock`，不回补秒杀库存/资格；秒杀退款 Redis 终态由 `seckill_refund_task` 在事务提交后异步修复，死信可按瞬时原因由 Job 重试并告警。
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
 - 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款直接回补普通库存，不参与活动库存回收。
