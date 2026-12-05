@@ -22,7 +22,8 @@ public class JwtService {
     public JwtService(@Value("${seckill.auth.jwt-secret}") String secret,
                       @Value("${seckill.auth.token-ttl-seconds:3600}") long ttlSeconds) {
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalStateException("seckill.auth.jwt-secret must be at least 32 bytes");
+            throw new IllegalStateException("seckill.auth.jwt-secret must be at least 32 bytes; "
+                    + "set JWT_SECRET or run with --spring.profiles.active=local");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.ttlSeconds = Math.max(60, ttlSeconds);

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mall.common.api.Result;
 import com.mall.common.error.ErrorCode;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -30,8 +31,9 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JwtAuthenticationFilter jwtAuthenticationFilter,
-                                                   SeckillRateLimitFilter rateLimitFilter,
-                                                   ObjectMapper objectMapper) throws Exception {
+                                                   ObjectMapper objectMapper,
+                                                   @Value("${seckill.auth.actuator-public:false}")
+                                                   boolean actuatorPublic) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -39,11 +41,19 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/auth/login", "/actuator/**", "/error").permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/**").authenticated()
-                        .anyRequest().permitAll())
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers("/api/v1/auth/login", "/error").permitAll();
+                    // 健康检查允许匿名（详情由 show-details 控制）；其余 Actuator 默认仅 ADMIN
+                    auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
+                    if (actuatorPublic) {
+                        auth.requestMatchers("/actuator/**").permitAll();
+                    } else {
+                        auth.requestMatchers("/actuator/**").hasRole("ADMIN");
+                    }
+                    auth.requestMatchers("/api/v1/admin/**").hasRole("ADMIN");
+                    auth.requestMatchers("/api/**").authenticated();
+                    auth.anyRequest().permitAll();
+                })
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, exception) ->
                                 write(response, objectMapper, HttpServletResponse.SC_UNAUTHORIZED,
@@ -51,8 +61,7 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, exception) ->
                                 write(response, objectMapper, HttpServletResponse.SC_FORBIDDEN,
                                         Result.fail(ErrorCode.TOKEN_INVALID, "无权限访问"))))
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 

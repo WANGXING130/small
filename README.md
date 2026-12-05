@@ -37,7 +37,7 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 
 > 本机 3306 被占用时 Docker MySQL 映射到 **3307**，应用默认连接 3307。
 
-> 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务）。从旧版本升级需重建数据库：
+> 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务、V5 移除演示账号）。从旧版本升级需重建数据库：
 > `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
 > 否则 Flyway 会因历史版本文件缺失而校验失败。
 
@@ -55,11 +55,12 @@ curl -s -X POST http://localhost:8080/api/v1/auth/login \
 Authorization: Bearer <token>
 ```
 
-- 演示账号：`demo/demo123`（USER）、`admin/admin123`（ADMIN）；
+- 演示账号只在 `local` profile 下由 `LocalDemoUserInitializer` 创建：`demo/demo123`（USER）、`admin/admin123`（ADMIN）；V5 迁移会删除 V3 中已知密码的种子账号，生产环境不会再自动出现这两个账号；
+- 生产管理员必须通过独立运维流程创建；`JWT_SECRET` 必须至少 32 字节，未设置时服务启动失败；
 - `/api/v1/admin/**` 需要 ADMIN 角色，用户 token 访问返回 403；
 - 未登录或 token 无效返回 401；
 - 本地测试脚本通过 `scripts/auth.mjs` 按测试用户签发 token，真实客户端必须走登录接口；
-- `seckill.auth.jwt-secret` 至少 32 字节，生产环境用 `JWT_SECRET` 注入，脚本与服务需使用同一密钥。
+- 本地脚本默认使用 `application-local.yml` 中的开发密钥，服务与脚本需使用同一密钥。
 
 ## 3. DCL 模型
 
@@ -129,7 +130,6 @@ curl -s "http://localhost:8080/api/v1/seckill/orders/result?activityId=1&skuId=2
 
 ```bash
 node scripts/auth-test.mjs
-node scripts/rate-limit-test.mjs
 node scripts/oversell-test.mjs http://localhost:8080 10 100
 node scripts/same-user-test.mjs http://localhost:8080
 node scripts/rebuy-test.mjs <activityId> <skuId> <userId>
@@ -181,11 +181,10 @@ seckill:
     secret: dev-secret-change-me
     ttl-seconds: 60
   auth:
-    jwt-secret: ${JWT_SECRET:dev-secret-change-me-please-32-bytes!!}
+    # 非 local 必须通过 JWT_SECRET 注入；local profile 在 application-local.yml 中提供开发密钥
+    jwt-secret: ${JWT_SECRET:}
     token-ttl-seconds: 3600
-  rate-limit:
-    enabled: true
-    permits-per-second: 50
+    actuator-public: false
   state:
     retention-hours: 72
   lock:
@@ -250,7 +249,8 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
 - **Redis 整体不可用**：无法自愈，依赖 Redis 高可用。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
-- 已接入 JWT + USER/ADMIN 角色；演示账号仅用于本地，生产需替换密码与 `JWT_SECRET`；Actuator 端点当前对本地开放，生产需按网络策略收紧。
+- 已接入 JWT + USER/ADMIN 角色；演示账号只在 `local` profile 创建，生产需通过运维流程创建管理员并注入 `JWT_SECRET`；Actuator 默认仅 ADMIN 可访问，`local` profile 才匿名开放，job/consumer 的 Actuator 仍需按网络策略收紧。
+- 应用层不做限流（含登录失败次数限制）；后续拆微服务时统一在网关实现。
 - 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；退款成功只回补普通库存 `inv_stock`，不回补秒杀库存/资格；秒杀退款 Redis 终态由 `seckill_refund_task` 在事务提交后异步修复，死信可按瞬时原因由 Job 重试并告警。
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
@@ -284,7 +284,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - `docs/XXL-Job与监控告警-实施说明.md`（调度双模式、指标、告警）
 - `docs/延迟关单-实施说明.md`（延迟消息主关单 + Job 兜底）
 - `docs/交易对账-实施说明.md`（交易/库存报告型对账）
-- `docs/鉴权与限流-实施说明.md`（JWT、角色、秒杀限流）
+- `docs/鉴权-实施说明.md`（JWT、角色；限流后续在网关实现）
 - `docs/方案A-实施说明.md`（历史）
 - `docs/秒杀商城系统设计文档.md`
 - `docs/P0-04-技术验证报告.md`

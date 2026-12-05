@@ -1,7 +1,7 @@
 package com.mall.common.error;
 
 /**
- * 统一错误码。code 与设计文档 10.5 节保持一致。
+ * 统一错误码。核心 code 与设计文档 10.5 节保持一致。
  */
 public enum ErrorCode {
 
@@ -12,7 +12,6 @@ public enum ErrorCode {
     ACTIVITY_NOT_OPEN(1003, "活动未开始或已结束", 409),
     TOKEN_INVALID(1004, "令牌无效或已过期", 403),
     RESOURCE_NOT_FOUND(1005, "资源不存在", 404),
-    REQUEST_TOO_FREQUENT(1006, "请求过于频繁", 429),
     IDEMPOTENCY_CONFLICT(1007, "重复请求与原请求不一致", 409),
     CONCURRENT_CONFLICT(1008, "并发冲突，请重试", 409),
 

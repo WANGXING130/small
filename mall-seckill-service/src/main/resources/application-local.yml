@@ -1,0 +1,11 @@
+# 仅本机/联调使用：固定开发密钥、开放 Actuator 方便 Prometheus 抓取。
+# 不要把 local profile 用于生产。
+seckill:
+  auth:
+    jwt-secret: dev-secret-change-me-please-32-bytes!!
+    actuator-public: true
+
+management:
+  endpoint:
+    health:
+      show-details: always
