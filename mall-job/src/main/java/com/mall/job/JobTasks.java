@@ -4,6 +4,7 @@ import com.mall.payment.entity.PaymentReconcileResult;
 import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.entity.TradeReconcileResult;
 import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.seckill.core.service.SeckillAttemptCleanupService;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.SeckillRefundStateService;
@@ -29,6 +30,7 @@ public class JobTasks {
     private final SeckillPendingRecoveryService pendingRecoveryService;
     private final PaymentReconcileService paymentReconcileService;
     private final SeckillRefundStateService seckillRefundStateService;
+    private final SeckillAttemptCleanupService attemptCleanupService;
     private final TradeReconcileService tradeReconcileService;
     private final SeckillProperties properties;
     private final MeterRegistry meterRegistry;
@@ -39,6 +41,7 @@ public class JobTasks {
                     SeckillPendingRecoveryService pendingRecoveryService,
                     PaymentReconcileService paymentReconcileService,
                     SeckillRefundStateService seckillRefundStateService,
+                    SeckillAttemptCleanupService attemptCleanupService,
                     TradeReconcileService tradeReconcileService,
                     SeckillProperties properties,
                     MeterRegistry meterRegistry) {
@@ -48,6 +51,7 @@ public class JobTasks {
         this.pendingRecoveryService = pendingRecoveryService;
         this.paymentReconcileService = paymentReconcileService;
         this.seckillRefundStateService = seckillRefundStateService;
+        this.attemptCleanupService = attemptCleanupService;
         this.tradeReconcileService = tradeReconcileService;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
@@ -72,6 +76,14 @@ public class JobTasks {
             count("payment_needs_refund", result.needsRefund());
             count("payment_stale_closed", staleClosed);
             return result;
+        });
+    }
+
+    public int cleanupSeckillAttempts() {
+        return run("seckill-attempt-cleanup", () -> {
+            int count = attemptCleanupService.cleanup();
+            count("seckill_attempt_cleaned", count);
+            return count;
         });
     }
 

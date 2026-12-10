@@ -21,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -67,7 +68,8 @@ class NormalOrderServiceTest {
     @BeforeEach
     void setUp() {
         service = new NormalOrderService(productSkuRepository, inventoryStockService,
-                orderRepository, orderNoGenerator, properties, eventPublisher);
+                orderRepository, orderNoGenerator, properties, eventPublisher,
+                TransactionOperations.withoutTransaction());
     }
 
     @Test

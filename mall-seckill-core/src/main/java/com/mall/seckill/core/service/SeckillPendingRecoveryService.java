@@ -2,10 +2,9 @@ package com.mall.seckill.core.service;
 
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.seckill.core.entity.SeckillActivity;
+import com.mall.seckill.core.entity.SeckillAttempt;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillSku;
-import com.mall.seckill.core.mq.SeckillMessagePublisher;
-import com.mall.seckill.core.mq.SeckillOrderMessage;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.redis.RedisDistributedLock;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
@@ -21,7 +20,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -31,18 +29,18 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * pending 超时恢复 Job：
- * - 以数据库订单为事实，修复 Redis 与 DB 之间的漂移；
+ * - 以数据库订单和 attempt 表为事实，修复 Redis 与 DB 之间的漂移；
  * - DB 有单 -> 补写 SUCCESS / CANCELLED / REFUNDED（退款不回补秒杀库存）；
- * - DB 无单 -> 有界重投，超过上限或活动结束后置 FAILED 并回补库存；
+ * - DB 无单且无 ORDERED -> 锁内 claim FAILED 并回补库存；
  * - state 已缺失 -> 用 pending 清单作为凭据，幂等回补库存。
  *
- * Job 与消费者共用用户+SKU 锁，避免并发改同一用户的状态。
+ * <p>Job 与消费者共用用户+SKU 锁，并且 claim 也必须在锁内：
+ * 否则 Job 可能抢在消费者事务提交前写入 FAILED，把本来能成功的单判失败。</p>
  */
 @Service
 public class SeckillPendingRecoveryService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillPendingRecoveryService.class);
-    private static final int QUANTITY = 1;
     private final AtomicLong activityCursor = new AtomicLong(0);
 
     private final StringRedisTemplate redis;
@@ -52,10 +50,9 @@ public class SeckillPendingRecoveryService {
     private final SeckillOrderRepository orderRepository;
     private final SeckillActivityRepository activityRepository;
     private final SeckillSkuRepository skuRepository;
-    private final SeckillMessagePublisher publisher;
     private final RedisDistributedLock lock;
-    private final SeckillActivityGuard activityGuard;
     private final SeckillProperties properties;
+    private final SeckillAttemptClaimService attemptClaimService;
 
     public SeckillPendingRecoveryService(StringRedisTemplate redis,
                                          SeckillKeyBuilder keys,
@@ -64,10 +61,9 @@ public class SeckillPendingRecoveryService {
                                          SeckillOrderRepository orderRepository,
                                          SeckillActivityRepository activityRepository,
                                          SeckillSkuRepository skuRepository,
-                                         SeckillMessagePublisher publisher,
                                          RedisDistributedLock lock,
-                                         SeckillActivityGuard activityGuard,
-                                         SeckillProperties properties) {
+                                         SeckillProperties properties,
+                                         SeckillAttemptClaimService attemptClaimService) {
         this.redis = redis;
         this.keys = keys;
         this.stateStore = stateStore;
@@ -75,10 +71,9 @@ public class SeckillPendingRecoveryService {
         this.orderRepository = orderRepository;
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
-        this.publisher = publisher;
         this.lock = lock;
-        this.activityGuard = activityGuard;
         this.properties = properties;
+        this.attemptClaimService = attemptClaimService;
     }
 
     public int recover(int limit) {
@@ -177,33 +172,179 @@ public class SeckillPendingRecoveryService {
             return false;
         }
 
-        if (state.isEmpty()) {
-            return recoverMissingState(activityId, skuId, userId, attempt, member);
+        if (state.isPresent()) {
+            StateSnapshot snapshot = state.get();
+            if (snapshot.status() == SeckillStateStatus.PENDING
+                    && (snapshot.attempt() == null || snapshot.attempt().equals(attempt))) {
+                return recoverPending(activityId, skuId, userId, attempt, member);
+            }
         }
-
-        StateSnapshot snapshot = state.get();
-        if (snapshot.status() != SeckillStateStatus.PENDING) {
-            clearMember(activityId, skuId, member);
-            return true;
-        }
-        if (snapshot.attempt() != null && !snapshot.attempt().equals(attempt)) {
-            // pending 清单里是旧 attempt，当前 PENDING 已被新请求接管
-            clearMember(activityId, skuId, member);
-            return true;
-        }
-        return recoverPending(activityId, skuId, userId, attempt, member);
+        // state 缺失、已是终态、或已被新 attempt 接管：
+        // 旧 member 可能尚未结案，必须在锁内按 DB 事实判定是否回补。
+        return recoverOrphanedMember(activityId, skuId, userId, attempt, member);
     }
 
     /**
-     * state 缺失：必须与消费者共用同一把用户锁后再修复——
+     * 旧 member 的 state 已不是本 attempt 的 PENDING：
+     * 与消费者共用同一把用户锁后再按 DB 事实修复——
      * ZREM 只能保证“只处理一次”，不能阻止与在途消费事务交叉。
      */
-    private boolean recoverMissingState(long activityId, long skuId, long userId,
-                                        String attempt, String member) {
+    private boolean recoverOrphanedMember(long activityId, long skuId, long userId,
+                                          String attempt, String member) {
         String lockKey = keys.lockKey(activityId, skuId, userId);
         String lockToken = UUID.randomUUID().toString();
         if (!lock.tryLock(lockKey, lockToken)) {
             // 消费者可能正在处理，下一轮再看
+            return false;
+        }
+        try {
+            return settleOrphanedUnderLock(activityId, skuId, userId, attempt, member);
+        } finally {
+            lock.unlock(lockKey, lockToken);
+        }
+    }
+
+    /**
+     * 前提：已持有用户+SKU 锁。
+     * 结算一个“当前 state 已不是本 attempt PENDING”的旧 member：
+     * - 本 attempt 有订单 -> 不补库存，只在 state 仍为空时补写订单终态；
+     * - 其它 attempt 有活跃订单 -> 本预占多余，回补库存，不覆盖对方 state；
+     * - 没有任何订单 -> claimFailed 后回补库存。
+     */
+    private boolean settleOrphanedUnderLock(long activityId, long skuId, long userId,
+                                            String attempt, String member) {
+        Optional<StateSnapshot> recheck;
+        try {
+            recheck = stateStore.get(activityId, skuId, userId);
+        } catch (RuntimeException e) {
+            log.warn("recheck state failed, retry next round. member={}", member, e);
+            return false;
+        }
+        if (recheck.isPresent()) {
+            StateSnapshot current = recheck.get();
+            if (current.status() == SeckillStateStatus.PENDING
+                    && (current.attempt() == null || attempt.equals(current.attempt()))) {
+                // 又变回本 attempt 的活跃预占，交给正常路径
+                return true;
+            }
+            // 否则 state 已被新 attempt 接管或已是终态：
+            // 继续走 DB 判定，结算本 attempt 的旧预占；repair Lua 不会覆盖新 attempt 的 state。
+        }
+
+        Optional<SeckillOrder> byAttempt;
+        try {
+            byAttempt = orderRepository.findByAttemptId(attempt);
+        } catch (RuntimeException e) {
+            log.warn("query order by attempt failed, retry next round. attempt={}", attempt, e);
+            return false;
+        }
+
+        String targetState = "";
+        boolean restoreStock = true;
+        String orderNo = null;
+        if (byAttempt.isPresent()) {
+            SeckillOrder order = byAttempt.get();
+            if (isActive(order.status())) {
+                targetState = "SUCCESS:" + order.orderNo();
+                restoreStock = false;
+                orderNo = order.orderNo();
+            } else if (isCancelled(order.status())) {
+                // 取消时 state 已缺失，Redis 库存当时没回补，这里补上
+                targetState = "CANCELLED:" + order.orderNo();
+                orderNo = order.orderNo();
+            } else if (isRefunded(order.status())) {
+                // 退款只回补普通库存，不把商品放回秒杀池
+                targetState = "REFUNDED:" + order.orderNo();
+                restoreStock = false;
+                orderNo = order.orderNo();
+            }
+        } else {
+            Optional<SeckillOrder> active;
+            try {
+                active = orderRepository.findByActivitySkuUser(activityId, skuId, userId);
+            } catch (RuntimeException e) {
+                log.warn("query active order failed, retry next round. activityId={}, skuId={}, userId={}",
+                        activityId, skuId, userId, e);
+                return false;
+            }
+            if (active.isPresent()) {
+                SeckillOrder order = active.get();
+                targetState = "SUCCESS:" + order.orderNo();
+                // 订单属于另一个 attempt 时，本 attempt 的预占是多余的，必须回补；
+                // 只有查询间订单刚好提交、attempt 一致时才保持不补。
+                restoreStock = !attempt.equals(order.attemptId());
+                orderNo = order.orderNo();
+            }
+        }
+
+        if (targetState.isEmpty() && restoreStock) {
+            try {
+                SeckillAttemptClaimService.ClaimResult claim = attemptClaimService.claimFailed(
+                        attempt, activityId, skuId, userId);
+                if (claim.ordered()) {
+                    Optional<SeckillOrder> claimedOrder =
+                            orderRepository.findByOrderNo(claim.orderNo());
+                    if (claimedOrder.isEmpty()) {
+                        log.warn("attempt ORDERED but order missing during repair, retry next round. "
+                                + "attempt={}, orderNo={}", attempt, claim.orderNo());
+                        return false;
+                    }
+                    SeckillOrder resolved = claimedOrder.get();
+                    OrderStatus status = OrderStatus.fromCode(resolved.status());
+                    switch (status) {
+                        case CANCELLED -> {
+                            targetState = "CANCELLED:" + resolved.orderNo();
+                            orderNo = resolved.orderNo();
+                        }
+                        case REFUNDED -> {
+                            targetState = "REFUNDED:" + resolved.orderNo();
+                            restoreStock = false;
+                            orderNo = resolved.orderNo();
+                        }
+                        default -> {
+                            targetState = "SUCCESS:" + resolved.orderNo();
+                            restoreStock = false;
+                            orderNo = resolved.orderNo();
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.warn("claim failed attempt before repair failed, retry next round. "
+                        + "attempt={}", attempt, e);
+                return false;
+            }
+        }
+
+        try {
+            int repaired = luaExecutor.repairMissingReservation(activityId, skuId, userId,
+                    attempt, targetState, restoreStock);
+            if (repaired == 1) {
+                log.warn("repaired orphaned reservation. activityId={}, skuId={}, userId={}, attempt={}, "
+                                + "orderNo={}, targetState={}, restoreStock={}",
+                        activityId, skuId, userId, attempt, orderNo, targetState, restoreStock);
+            } else if (repaired == 2) {
+                log.warn("repaired orphaned reservation but stock key absent, quota not restored. "
+                                + "activityId={}, skuId={}, userId={}, attempt={}, orderNo={}",
+                        activityId, skuId, userId, attempt, orderNo);
+            }
+        } catch (RuntimeException e) {
+            log.error("repair orphaned reservation failed, retry next round. member={}", member, e);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * PENDING 的收敛必须整体在用户+SKU 锁内：
+     * 锁内重新确认 state/order/attempt，最后才 claimFailed。
+     * 这样 Job 不会与正在提交订单的消费者交叉，attempt 主键只是最后保险。
+     */
+    private boolean recoverPending(long activityId, long skuId, long userId,
+                                   String attempt, String member) {
+        String lockKey = keys.lockKey(activityId, skuId, userId);
+        String lockToken = UUID.randomUUID().toString();
+        if (!lock.tryLock(lockKey, lockToken)) {
+            // 消费者可能正在处理，保留 pending 下一轮再看
             return false;
         }
         try {
@@ -214,9 +355,16 @@ public class SeckillPendingRecoveryService {
                 log.warn("recheck state failed, retry next round. member={}", member, e);
                 return false;
             }
-            if (recheck.isPresent()) {
-                // 状态已恢复（可能是新 attempt），下一轮按状态清理 pending
-                return true;
+            if (recheck.isEmpty()) {
+                // state 缺失：同一把锁内直接按 DB 事实结算，不能只清 pending 凭据
+                return settleOrphanedUnderLock(activityId, skuId, userId, attempt, member);
+            }
+            if (recheck.get().status() != SeckillStateStatus.PENDING
+                    || (recheck.get().attempt() != null
+                        && !attempt.equals(recheck.get().attempt()))) {
+                // 当前 member 已过期（新 attempt 接管或已有终态）：
+                // 仍要按 DB 判定本 attempt 是否有订单，决定是否回补库存。
+                return settleOrphanedUnderLock(activityId, skuId, userId, attempt, member);
             }
 
             Optional<SeckillOrder> byAttempt;
@@ -226,174 +374,77 @@ public class SeckillPendingRecoveryService {
                 log.warn("query order by attempt failed, retry next round. attempt={}", attempt, e);
                 return false;
             }
-
-            String targetState = "";
-            boolean restoreStock = true;
-            String orderNo = null;
             if (byAttempt.isPresent()) {
-                SeckillOrder order = byAttempt.get();
-                if (isActive(order.status())) {
-                    targetState = "SUCCESS:" + order.orderNo();
-                    restoreStock = false;
-                    orderNo = order.orderNo();
-                } else if (isCancelled(order.status())) {
-                    // 取消时 state 已缺失，Redis 库存当时没回补，这里补上
-                    targetState = "CANCELLED:" + order.orderNo();
-                    orderNo = order.orderNo();
-                } else if (isRefunded(order.status())) {
-                    // 退款只回补普通库存，不把商品放回秒杀池
-                    targetState = "REFUNDED:" + order.orderNo();
-                    restoreStock = false;
-                    orderNo = order.orderNo();
-                }
-            } else {
-                Optional<SeckillOrder> active;
-                try {
-                    active = orderRepository.findByActivitySkuUser(activityId, skuId, userId);
-                } catch (RuntimeException e) {
-                    log.warn("query active order failed, retry next round. activityId={}, skuId={}, userId={}",
-                            activityId, skuId, userId, e);
-                    return false;
-                }
-                if (active.isPresent()) {
-                    targetState = "SUCCESS:" + active.get().orderNo();
-                    restoreStock = false;
-                    orderNo = active.get().orderNo();
-                }
-            }
-
-            try {
-                int repaired = luaExecutor.repairMissingReservation(activityId, skuId, userId,
-                        attempt, targetState, restoreStock);
-                if (repaired == 1) {
-                    log.warn("repaired missing state. activityId={}, skuId={}, userId={}, attempt={}, "
-                                    + "orderNo={}, targetState={}, restoreStock={}",
-                            activityId, skuId, userId, attempt, orderNo, targetState, restoreStock);
-                } else if (repaired == 2) {
-                    log.warn("repaired missing state but stock key absent, quota not restored. "
-                                    + "activityId={}, skuId={}, userId={}, attempt={}, orderNo={}",
-                            activityId, skuId, userId, attempt, orderNo);
-                }
-            } catch (RuntimeException e) {
-                log.error("repair missing state failed, retry next round. member={}", member, e);
-                return false;
-            }
-            return true;
-        } finally {
-            lock.unlock(lockKey, lockToken);
-        }
-    }
-
-    private boolean recoverPending(long activityId, long skuId, long userId,
-                                   String attempt, String member) {
-        Optional<SeckillOrder> byAttempt;
-        try {
-            byAttempt = orderRepository.findByAttemptId(attempt);
-        } catch (RuntimeException e) {
-            log.warn("query order by attempt failed, retry next round. attempt={}", attempt, e);
-            return false;
-        }
-        if (byAttempt.isPresent()) {
-            SeckillOrder order = byAttempt.get();
-            if (isActive(order.status())) {
-                transitionSuccess(activityId, skuId, userId, attempt, order.orderNo());
-            } else if (isCancelled(order.status())) {
-                transitionCancelled(activityId, skuId, userId, attempt, order.orderNo());
-            } else if (isRefunded(order.status())) {
-                transitionRefunded(activityId, skuId, userId, attempt, order.orderNo());
-            } else {
-                clearMember(activityId, skuId, member);
-            }
-            return true;
-        }
-
-        Optional<SeckillOrder> active;
-        try {
-            active = orderRepository.findByActivitySkuUser(activityId, skuId, userId);
-        } catch (RuntimeException e) {
-            log.warn("query active order failed, retry next round. activityId={}, skuId={}, userId={}",
-                    activityId, skuId, userId, e);
-            return false;
-        }
-        if (active.isPresent()) {
-            transitionSuccess(activityId, skuId, userId, attempt, active.get().orderNo());
-            return true;
-        }
-        return republishOrFail(activityId, skuId, userId, attempt, member);
-    }
-
-    private boolean republishOrFail(long activityId, long skuId, long userId,
-                                    String attempt, String member) {
-        String lockKey = keys.lockKey(activityId, skuId, userId);
-        String lockToken = UUID.randomUUID().toString();
-        if (!lock.tryLock(lockKey, lockToken)) {
-            // 消费者可能正在处理，保留 pending 下一轮再看
-            return false;
-        }
-
-        boolean publish = false;
-        try {
-            Optional<StateSnapshot> recheck;
-            try {
-                recheck = stateStore.get(activityId, skuId, userId);
-            } catch (RuntimeException e) {
-                log.warn("recheck state failed, retry next round. member={}", member, e);
-                return false;
-            }
-            if (recheck.isEmpty()
-                    || recheck.get().status() != SeckillStateStatus.PENDING
-                    || (recheck.get().attempt() != null
-                        && !attempt.equals(recheck.get().attempt()))) {
-                // 状态已经变化，下一轮按终态清理
+                transitionByOrderStatus(activityId, skuId, userId, attempt, byAttempt.get());
                 return true;
             }
 
-            Optional<SeckillOrder> byAttempt = orderRepository.findByAttemptId(attempt);
-            if (byAttempt.isPresent()) {
-                if (isActive(byAttempt.get().status())) {
-                    transitionSuccess(activityId, skuId, userId, attempt, byAttempt.get().orderNo());
-                } else if (isCancelled(byAttempt.get().status())) {
-                    transitionCancelled(activityId, skuId, userId, attempt, byAttempt.get().orderNo());
-                } else if (isRefunded(byAttempt.get().status())) {
-                    transitionRefunded(activityId, skuId, userId, attempt, byAttempt.get().orderNo());
-                } else {
-                    clearMember(activityId, skuId, member);
-                }
-                return true;
+            Optional<SeckillOrder> active;
+            try {
+                active = orderRepository.findByActivitySkuUser(activityId, skuId, userId);
+            } catch (RuntimeException e) {
+                log.warn("query active order failed, retry next round. activityId={}, skuId={}, userId={}",
+                        activityId, skuId, userId, e);
+                return false;
             }
-
-            Optional<SeckillOrder> active = orderRepository.findByActivitySkuUser(activityId, skuId, userId);
             if (active.isPresent()) {
-                transitionSuccess(activityId, skuId, userId, attempt, active.get().orderNo());
+                SeckillOrder order = active.get();
+                if (attempt.equals(order.attemptId())) {
+                    transitionSuccess(activityId, skuId, userId, attempt, order.orderNo());
+                } else {
+                    supersede(activityId, skuId, userId, attempt, order);
+                }
                 return true;
             }
 
-            long retries = incrementRetry(activityId, skuId, member);
-            if (retries > properties.getPending().getMaxRetry() || !windowOpen(activityId)) {
-                log.warn("pending retry exhausted or activity closed, mark FAILED. activityId={}, "
-                                + "skuId={}, userId={}, attempt={}, retries={}",
-                        activityId, skuId, userId, attempt, retries);
-                transitionFailure(activityId, skuId, userId, attempt);
+            Optional<SeckillAttempt> claim;
+            try {
+                claim = attemptClaimService.find(attempt);
+            } catch (RuntimeException e) {
+                log.warn("read attempt failed, retry next round. attempt={}", attempt, e);
+                return false;
+            }
+            if (claim.isPresent()) {
+                if (claim.get().status() == SeckillAttempt.STATUS_ORDERED) {
+                    return transitionByOrderNo(activityId, skuId, userId, attempt,
+                            claim.get().orderNo());
+                }
+                // 已经是 FAILED：只补 Redis 终态，不再重复写 attempt
+                markFailed(activityId, skuId, userId, attempt);
                 return true;
             }
 
-            scheduleRetry(activityId, skuId, member);
-            publish = true;
+            SeckillAttemptClaimService.ClaimResult claimed = attemptClaimService.claimFailed(
+                    attempt, activityId, skuId, userId);
+            if (claimed.ordered()) {
+                return transitionByOrderNo(activityId, skuId, userId, attempt, claimed.orderNo());
+            }
+            log.warn("pending timeout without order, attempt claimed FAILED. activityId={}, "
+                            + "skuId={}, userId={}, attempt={}",
+                    activityId, skuId, userId, attempt);
+            markFailed(activityId, skuId, userId, attempt);
+            return true;
         } finally {
             lock.unlock(lockKey, lockToken);
         }
+    }
 
-        if (publish) {
-            try {
-                publisher.publish(new SeckillOrderMessage(attempt, activityId, skuId, userId, QUANTITY));
-                log.info("republished pending message. activityId={}, skuId={}, userId={}, attempt={}",
-                        activityId, skuId, userId, attempt);
-            } catch (RuntimeException e) {
-                log.error("republish pending message failed, retry next round. activityId={}, "
-                        + "skuId={}, userId={}, attempt={}", activityId, skuId, userId, attempt, e);
+    /**
+     * PENDING attempt 与活跃订单不一致：本次预占是多余的，释放并写回旧订单终态。
+     */
+    private void supersede(long activityId, long skuId, long userId, String attempt,
+                           SeckillOrder order) {
+        try {
+            boolean ok = luaExecutor.supersede(activityId, skuId, userId, attempt,
+                    "SUCCESS:" + order.orderNo());
+            if (!ok) {
+                log.warn("supersede skipped, state changed. activityId={}, skuId={}, userId={}, "
+                                + "attempt={}, orderNo={}",
+                        activityId, skuId, userId, attempt, order.orderNo());
             }
+        } catch (RuntimeException e) {
+            log.error("supersede failed. attempt={}, orderNo={}", attempt, order.orderNo(), e);
         }
-        return true;
     }
 
     private void transitionSuccess(long activityId, long skuId, long userId,
@@ -432,7 +483,7 @@ public class SeckillPendingRecoveryService {
         }
     }
 
-    private void transitionFailure(long activityId, long skuId, long userId, String attempt) {
+    private void markFailed(long activityId, long skuId, long userId, String attempt) {
         try {
             boolean ok = luaExecutor.markFailed(activityId, skuId, userId, attempt);
             if (!ok) {
@@ -443,40 +494,40 @@ public class SeckillPendingRecoveryService {
         }
     }
 
-    private long incrementRetry(long activityId, long skuId, String member) {
-        try {
-            Long value = redis.opsForHash().increment(keys.pendingRetryKey(activityId, skuId), member, 1);
-            redis.expire(keys.pendingRetryKey(activityId, skuId),
-                    Duration.ofHours(Math.max(1, properties.getState().getRetentionHours())));
-            return value == null ? 1 : value;
-        } catch (RuntimeException e) {
-            log.warn("increment pending retry failed, treat as first retry. member={}", member, e);
-            return 1;
+    private boolean transitionByOrderNo(long activityId, long skuId, long userId,
+                                        String attempt, String orderNo) {
+        if (orderNo == null || orderNo.isBlank()) {
+            log.warn("attempt ORDERED without orderNo, retry next round. attempt={}", attempt);
+            return false;
         }
+        Optional<SeckillOrder> order = orderRepository.findByOrderNo(orderNo);
+        if (order.isEmpty()) {
+            log.warn("attempt ORDERED but order missing, retry next round. attempt={}, orderNo={}",
+                    attempt, orderNo);
+            return false;
+        }
+        transitionByOrderStatus(activityId, skuId, userId, attempt, order.get());
+        return true;
     }
 
-    private void scheduleRetry(long activityId, long skuId, String member) {
-        long nextAt = System.currentTimeMillis() + properties.getPending().getBackoffMillis();
-        try {
-            redis.opsForZSet().add(keys.pendingKey(activityId, skuId), member, nextAt);
-        } catch (RuntimeException e) {
-            log.warn("schedule pending retry failed. member={}", member, e);
+    private void transitionByOrderStatus(long activityId, long skuId, long userId,
+                                         String attempt, SeckillOrder order) {
+        OrderStatus status = OrderStatus.fromCode(order.status());
+        switch (status) {
+            case CANCELLED -> transitionCancelled(activityId, skuId, userId, attempt,
+                    order.orderNo());
+            case REFUNDED -> transitionRefunded(activityId, skuId, userId, attempt,
+                    order.orderNo());
+            default -> transitionSuccess(activityId, skuId, userId, attempt, order.orderNo());
         }
     }
 
     private void clearMember(long activityId, long skuId, String member) {
         try {
             redis.opsForZSet().remove(keys.pendingKey(activityId, skuId), member);
-            redis.opsForHash().delete(keys.pendingRetryKey(activityId, skuId), member);
         } catch (RuntimeException e) {
             log.warn("clear pending member failed. member={}", member, e);
         }
-    }
-
-    private boolean windowOpen(long activityId) {
-        return activityGuard.getWindow(activityId)
-                .map(window -> window.contains(System.currentTimeMillis()))
-                .orElse(false);
     }
 
     private static boolean isActive(int status) {

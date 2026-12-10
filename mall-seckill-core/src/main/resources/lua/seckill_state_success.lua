@@ -2,7 +2,6 @@
 -- KEYS[1] = seckill:state:{aid:skuId}
 -- KEYS[2] = seckill:processed:{aid:skuId}
 -- KEYS[3] = seckill:pending:{aid:skuId}
--- KEYS[4] = seckill:pending-retry:{aid:skuId}
 -- ARGV[1] = userId
 -- ARGV[2] = attempt
 -- ARGV[3] = orderNo
@@ -18,5 +17,4 @@ redis.call('HSET', KEYS[1], ARGV[1], 'SUCCESS:' .. ARGV[3])
 redis.call('SADD', KEYS[2], ARGV[2])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[4]))
 redis.call('ZREM', KEYS[3], member)
-redis.call('HDEL', KEYS[4], member)
 return 1

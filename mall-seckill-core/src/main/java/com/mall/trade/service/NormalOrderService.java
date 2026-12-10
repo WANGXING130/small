@@ -19,6 +19,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -43,22 +44,24 @@ public class NormalOrderService {
     private final TradeOrderNoGenerator orderNoGenerator;
     private final SeckillProperties properties;
     private final ApplicationEventPublisher eventPublisher;
+    private final TransactionOperations transactionOperations;
 
     public NormalOrderService(ProductSkuRepository productSkuRepository,
                               InventoryStockService inventoryStockService,
                               NormalOrderRepository orderRepository,
                               TradeOrderNoGenerator orderNoGenerator,
                               SeckillProperties properties,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              TransactionOperations transactionOperations) {
         this.productSkuRepository = productSkuRepository;
         this.inventoryStockService = inventoryStockService;
         this.orderRepository = orderRepository;
         this.orderNoGenerator = orderNoGenerator;
         this.properties = properties;
         this.eventPublisher = eventPublisher;
+        this.transactionOperations = transactionOperations;
     }
 
-    @Transactional
     public NormalOrderResponse create(long userId, CreateNormalOrderRequest request) {
         String clientRequestId = normalizeClientRequestId(request.clientRequestId());
         List<NormalOrderItemRequest> requests = validateItems(request.items());
@@ -78,7 +81,16 @@ public class NormalOrderService {
             items.add(new NormalOrderItem(sku.skuId(), item.quantity(), sku.price()));
         }
 
+        // 发号在事务外，避免持有 inv_stock 行锁时等待 Redis INCR
         String orderNo = orderNoGenerator.next();
+        BigDecimal orderTotal = total;
+        return transactionOperations.execute(status ->
+                createInTransaction(userId, clientRequestId, orderNo, items, orderTotal));
+    }
+
+    private NormalOrderResponse createInTransaction(long userId, String clientRequestId,
+                                                    String orderNo, List<NormalOrderItem> items,
+                                                    BigDecimal total) {
         // 固定按 skuId 升序加锁，避免多 SKU 订单交叉加锁死锁
         for (NormalOrderItem item : sortedBySkuId(items)) {
             inventoryStockService.deductForOrder(item.skuId(), item.quantity(), orderNo);

@@ -10,7 +10,17 @@ spring:
     hikari:
       maximum-pool-size: 8
       minimum-idle: 2
+      # 必须小于 Redis 锁 TTL，避免等连接时锁已过期
       connection-timeout: 3000
+  task:
+    scheduling:
+      pool:
+        # 小于 Hikari maximum-pool-size=8，给连接池留余量
+        size: 4
+      thread-name-prefix: mall-job-
+      shutdown:
+        await-termination: true
+        await-termination-period: 30s
   flyway:
     enabled: false
   data:
@@ -46,7 +56,7 @@ seckill:
     retention-hours: 72
   lock:
     enabled: true
-    lease-millis: 30000
+    lease-millis: 15000
     redis:
       host: localhost
       port: 6380
@@ -74,10 +84,13 @@ seckill:
     trade-reconcile-batch: 50
   pending:
     timeout-millis: 15000
-    scan-interval-ms: 30000
+    scan-interval-ms: 60000
     batch: 200
-    max-retry: 5
-    backoff-millis: 30000
+  attempt:
+    retention-days: 30
+    clean-batch: 5000
+    clean-interval-ms: 600000
+    startup-check: true
   cancel:
     release-quota: true
   payment:

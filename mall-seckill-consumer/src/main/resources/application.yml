@@ -10,6 +10,7 @@ spring:
     hikari:
       maximum-pool-size: 8
       minimum-idle: 2
+      # 必须小于 Redis 锁 TTL，避免等连接时锁已过期
       connection-timeout: 3000
   flyway:
     enabled: false
@@ -46,7 +47,7 @@ seckill:
     retention-hours: 72
   lock:
     enabled: true
-    lease-millis: 30000
+    lease-millis: 15000
     redis:
       host: localhost
       port: 6380

@@ -53,6 +53,7 @@ seckill:
 | `seckillPaymentReconcile` | 支付对账 |
 | `seckillRefundState` | 秒杀退款 Redis 终态修复 |
 | `seckillRefundStateRetry` | 瞬时死信任务重试 |
+| `seckillAttemptCleanup` | 清理过期的 seckill_attempt |
 | `seckillTradeReconcile` | 交易/库存对账 |
 | `seckillCloseOrders` | 秒杀超时关单 |
 | `normalOrderClose` | 普通订单超时关单 |
@@ -80,10 +81,11 @@ seckill:
 | `seckill_job_duration_seconds{job}` | Job 耗时 |
 | `seckill_job_events_total{event}` | 业务事件数：关单、回收、恢复、支付对账异常等 |
 | `mq_consume_failures_total{topic}` | 消费异常次数（仍 ACK） |
+| `seckill_cancel_state_write_error_total` | DB 已取消但 Redis 终态写失败的关单数（读路径按 DB 兜底修复） |
 
 事件名：
 
-`pending_recovered`、`payment_anomaly`、`payment_fixed`、`payment_needs_refund`、`trade_anomaly`、`seckill_closed`、`normal_closed`、`activity_recycled`。
+`pending_recovered`、`payment_anomaly`、`payment_fixed`、`payment_needs_refund`、`payment_stale_closed`、`trade_anomaly`、`seckill_closed`、`normal_closed`、`activity_recycled`、`seckill_attempt_cleaned`、`seckill_refund_state_success`、`seckill_refund_state_dead_retry_success`。
 
 ---
 
@@ -116,17 +118,19 @@ docker compose --profile monitoring up -d prometheus alertmanager
 | `TradeReconcileAnomaly` | 交易/库存对账异常新增 |
 | `SeckillRefundStateDead` | 秒杀退款 Redis 状态任务进入死信 |
 | `SeckillRefundStateDeadPermanent` | 死信原因变为永久不匹配，停止自动重试 |
+| `OrderCloseDlq` | 延迟关单消息进入死信 |
+| `OrderCloseMessageError` | 延迟关单消费异常持续 |
 | `HighHttp5xx` | 5 分钟 5xx 比例 > 5% |
 
 ---
 
 ## 4. 本地验证
 
-- `mvn test`：JobTasks 5 个单测（成功/失败/事件指标、退款状态修复/死信重试）；
+- `mvn test`：JobTasks 6 个单测（成功/失败/事件指标、退款状态修复/死信重试、attempt 清理事件、对账指标）；
 - 启动后：
   - `localhost:18081/actuator/prometheus` 含 `seckill_job_runs_total`、`seckill_job_events_total`；
   - Prometheus 三个 target 均为 `up`；
-  - 9 条告警规则成功加载；
+  - 10 条告警规则成功加载；
   - Alertmanager `/-/ready` 返回 OK。
 
 ---

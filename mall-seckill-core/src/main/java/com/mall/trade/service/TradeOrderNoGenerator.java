@@ -1,18 +1,18 @@
 package com.mall.trade.service;
 
+import com.mall.seckill.core.id.RedisIdWorker;
 import org.springframework.stereotype.Component;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.concurrent.ThreadLocalRandom;
 
 @Component
 public class TradeOrderNoGenerator {
 
-    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+    private final RedisIdWorker idWorker;
+
+    public TradeOrderNoGenerator(RedisIdWorker idWorker) {
+        this.idWorker = idWorker;
+    }
 
     public String next() {
-        return "N" + LocalDateTime.now().format(FORMATTER)
-                + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
+        return "N" + idWorker.nextId("trade-order");
     }
 }

@@ -27,6 +27,12 @@ public class SeckillJobHandlers {
         XxlJobHelper.log("pending recovered={}", count);
     }
 
+    @XxlJob("seckillAttemptCleanup")
+    public void cleanupSeckillAttempts() {
+        int count = tasks.cleanupSeckillAttempts();
+        XxlJobHelper.log("seckill attempt cleanup deleted={}", count);
+    }
+
     @XxlJob("seckillPaymentReconcile")
     public void reconcilePayments() {
         PaymentReconcileResult result = tasks.reconcilePayments();

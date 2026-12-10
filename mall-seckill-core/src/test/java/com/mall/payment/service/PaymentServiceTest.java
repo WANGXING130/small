@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -61,7 +62,8 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         service = new PaymentService(payOrderRepository, payRefundRepository, orderGateway,
-                payNoGenerator, refundNoGenerator, refundStockService, seckillRefundStateService);
+                payNoGenerator, refundNoGenerator, refundStockService, seckillRefundStateService,
+                TransactionOperations.withoutTransaction());
     }
 
     @Test

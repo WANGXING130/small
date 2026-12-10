@@ -30,12 +30,12 @@ class RedisDistributedLockTest {
 
     @Test
     void shouldUseDedicatedRedisWithConfiguredLease() {
-        when(lockRedis.tryLock("lock-key", "token", Duration.ofMillis(30000))).thenReturn(true);
+        when(lockRedis.tryLock("lock-key", "token", Duration.ofMillis(15000))).thenReturn(true);
 
         assertThat(lock.tryLock("lock-key", "token")).isTrue();
         lock.unlock("lock-key", "token");
 
-        verify(lockRedis).tryLock("lock-key", "token", Duration.ofMillis(30000));
+        verify(lockRedis).tryLock("lock-key", "token", Duration.ofMillis(15000));
         verify(lockRedis).unlock("lock-key", "token");
     }
 

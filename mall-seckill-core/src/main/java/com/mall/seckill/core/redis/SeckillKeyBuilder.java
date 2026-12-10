@@ -31,13 +31,6 @@ public class SeckillKeyBuilder {
         return "seckill:pending:{" + activityId + ":" + skuId + "}";
     }
 
-    /**
-     * 待处理清单的重投次数，field = userId:attempt。
-     */
-    public String pendingRetryKey(long activityId, long skuId) {
-        return "seckill:pending-retry:{" + activityId + ":" + skuId + "}";
-    }
-
     public String lockKey(long activityId, long skuId, long userId) {
         // 锁不参与 Lua，不使用 hash tag；activity-first 便于排查，且与参数顺序一致
         return "seckill:lock:" + activityId + ":" + skuId + ":" + userId;

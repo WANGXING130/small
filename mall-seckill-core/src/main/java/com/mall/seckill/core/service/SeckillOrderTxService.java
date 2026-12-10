@@ -33,8 +33,8 @@ public class SeckillOrderTxService {
     private final SeckillStockRepository stockRepository;
     private final SeckillOrderRepository orderRepository;
     private final StockFlowRepository flowRepository;
-    private final OrderNoGenerator orderNoGenerator;
     private final SeckillProperties properties;
+    private final SeckillAttemptClaimService attemptClaimService;
     private final ApplicationEventPublisher eventPublisher;
 
     public SeckillOrderTxService(SeckillActivityRepository activityRepository,
@@ -42,21 +42,26 @@ public class SeckillOrderTxService {
                                  SeckillStockRepository stockRepository,
                                  SeckillOrderRepository orderRepository,
                                  StockFlowRepository flowRepository,
-                                 OrderNoGenerator orderNoGenerator,
                                  SeckillProperties properties,
+                                 SeckillAttemptClaimService attemptClaimService,
                                  ApplicationEventPublisher eventPublisher) {
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
         this.stockRepository = stockRepository;
         this.orderRepository = orderRepository;
         this.flowRepository = flowRepository;
-        this.orderNoGenerator = orderNoGenerator;
         this.properties = properties;
+        this.attemptClaimService = attemptClaimService;
         this.eventPublisher = eventPublisher;
     }
 
-    @Transactional
-    public SeckillOrder create(SeckillOrderMessage message) {
+    /**
+     * 语句级超时：JdbcTemplate 会按剩余事务时间设置 queryTimeout。
+     * 单体阶段不把 innodb_lock_wait_timeout 设成全局默认，避免误伤关单/支付/对账；
+     * 拆出秒杀服务后，由秒杀自己的 DataSource 设置 3s。正确性由 attempt 唯一键兜底。
+     */
+    @Transactional(timeout = 5)
+    public SeckillOrder create(SeckillOrderMessage message, String orderNo) {
         Optional<SeckillOrder> byAttempt = orderRepository.findByAttemptId(message.attempt());
         if (byAttempt.isPresent()) {
             return byAttempt.get();
@@ -79,10 +84,10 @@ public class SeckillOrderTxService {
         }
 
         SeckillStock stockAfter = stockRepository.find(message.activityId(), message.skuId())
-                .orElseThrow(() -> new IllegalStateException("stock row missing after deduct"));
+                .orElseThrow(() -> new PermanentMessageException(
+                        "STOCK_ROW_MISSING_AFTER_DEDUCT"));
 
         int quantity = message.quantity();
-        String orderNo = orderNoGenerator.next();
         BigDecimal payAmount = sku.seckillPrice().multiply(BigDecimal.valueOf(quantity));
         int payTimeout = activity.payTimeoutSeconds() > 0
                 ? activity.payTimeoutSeconds()
@@ -91,6 +96,9 @@ public class SeckillOrderTxService {
 
         orderRepository.insert(orderNo, message.attempt(), message.activityId(), message.skuId(),
                 message.userId(), quantity, sku.seckillPrice(), payAmount, expireTime);
+        // 与订单同一事务抢占 ORDERED；恢复 Job 的 FAILED 抢占会与此行唯一键互斥
+        attemptClaimService.claimOrdered(message.attempt(), message.activityId(),
+                message.skuId(), message.userId(), orderNo);
 
         flowRepository.insert(message.activityId(), message.skuId(), message.attempt(), 1, quantity,
                 stockAfter.stock() + quantity, stockAfter.stock(), "秒杀下单扣减");

@@ -105,7 +105,6 @@ public class SeckillPreheatService {
                     redis.delete(keys.stateKey(activityId, sku.skuId()));
                     redis.delete(keys.processedKey(activityId, sku.skuId()));
                     redis.delete(keys.pendingKey(activityId, sku.skuId()));
-                    redis.delete(keys.pendingRetryKey(activityId, sku.skuId()));
                 }
             }
 

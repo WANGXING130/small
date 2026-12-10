@@ -5,6 +5,7 @@ import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.dto.CreateSeckillOrderRequest;
 import com.mall.seckill.api.dto.CreateSeckillOrderResponse;
 import com.mall.seckill.api.dto.SeckillResultResponse;
+import com.mall.seckill.core.entity.SeckillAttempt;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.mq.SeckillMessagePublisher;
 import com.mall.seckill.core.properties.SeckillProperties;
@@ -55,6 +56,8 @@ class SeckillOrderApplicationServiceTest {
     private SeckillMessagePublisher publisher;
     @Mock
     private SeckillOrderRepository orderRepository;
+    @Mock
+    private SeckillAttemptClaimService attemptClaimService;
 
     private final SeckillProperties properties = new SeckillProperties();
     private final CreateSeckillOrderRequest request =
@@ -65,7 +68,7 @@ class SeckillOrderApplicationServiceTest {
     @BeforeEach
     void setUp() {
         service = new SeckillOrderApplicationService(tokenService, activityGuard, stateStore,
-                luaExecutor, publisher, orderRepository, properties);
+                luaExecutor, publisher, orderRepository, properties, attemptClaimService);
     }
 
     @Test
@@ -104,6 +107,22 @@ class SeckillOrderApplicationServiceTest {
         assertThat(response.status()).isEqualTo("SUCCESS");
         assertThat(response.orderNo()).isEqualTo("S-1");
         verifyNoInteractions(tokenService, activityGuard, luaExecutor, publisher);
+    }
+
+    @Test
+    void shouldReturnDbCancelledWhenRedisStateStillSuccessOnCreate() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "S-1")));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order(2)));
+        when(luaExecutor.markCancelled(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1"))
+                .thenReturn(true);
+
+        CreateSeckillOrderResponse response = service.create(USER_ID, request);
+
+        assertThat(response.status()).isEqualTo("CANCELLED");
+        assertThat(response.orderNo()).isEqualTo("S-1");
+        verify(luaExecutor).markCancelled(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
+        verifyNoInteractions(tokenService, activityGuard, publisher);
     }
 
     @Test
@@ -191,15 +210,57 @@ class SeckillOrderApplicationServiceTest {
     }
 
     @Test
-    void shouldQueryFromState() {
+    void shouldQueryFromStateAndDb() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
                 .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "S-1")));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order(0)));
 
         SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
 
         assertThat(response.status()).isEqualTo("SUCCESS");
         assertThat(response.orderNo()).isEqualTo("S-1");
-        verifyNoInteractions(orderRepository);
+        verifyNoInteractions(luaExecutor);
+    }
+
+    @Test
+    void shouldNotQueryDbForFailedState() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.FAILED, null)));
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("FAILED");
+        verifyNoInteractions(orderRepository, luaExecutor);
+    }
+
+    @Test
+    void shouldPreferDbCancelledOverStaleRedisSuccess() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "S-1")));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order(2)));
+        when(luaExecutor.markCancelled(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1"))
+                .thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("CANCELLED");
+        assertThat(response.orderNo()).isEqualTo("S-1");
+        verify(luaExecutor).markCancelled(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
+    }
+
+    @Test
+    void shouldPreferDbRefundedOverStaleRedisSuccess() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.SUCCESS, "S-1")));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order(3)));
+        when(luaExecutor.markRefunded(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1"))
+                .thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        assertThat(response.orderNo()).isEqualTo("S-1");
+        verify(luaExecutor).markRefunded(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
     }
 
     @Test
@@ -220,6 +281,41 @@ class SeckillOrderApplicationServiceTest {
     }
 
     @Test
+    void shouldNotFailOnLegacyPendingWithoutAttempt() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, null)));
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, null))
+                .thenReturn(Optional.empty());
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(order(0)));
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("SUCCESS");
+        assertThat(response.orderNo()).isEqualTo("S-1");
+        verifyNoInteractions(luaExecutor);
+    }
+
+    @Test
+    void shouldSupersedeStalePendingWhenActiveOrderBelongsToAnotherAttempt() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, "att-1"))
+                .thenReturn(Optional.of(0L));
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(order(0, "att-old")));
+        when(luaExecutor.supersede(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "SUCCESS:S-1"))
+                .thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("SUCCESS");
+        assertThat(response.orderNo()).isEqualTo("S-1");
+        verify(luaExecutor).supersede(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "SUCCESS:S-1");
+        verify(luaExecutor, never()).markSuccess(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
+    }
+
+    @Test
     void shouldFallbackToDbWhenStateMissing() {
         when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID)).thenReturn(Optional.empty());
         when(orderRepository.findLatestByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
@@ -229,6 +325,100 @@ class SeckillOrderApplicationServiceTest {
 
         assertThat(response.status()).isEqualTo("CANCELLED");
         assertThat(response.orderNo()).isEqualTo("S-1");
+    }
+
+    @Test
+    void shouldConvergeQueryFromFailedAttempt() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, "att-1"))
+                .thenReturn(Optional.of(0L));
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.empty());
+        when(attemptClaimService.find("att-1"))
+                .thenReturn(Optional.of(attempt(SeckillAttempt.STATUS_FAILED, null)));
+        when(luaExecutor.markFailed(ACTIVITY_ID, SKU_ID, USER_ID, "att-1")).thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("FAILED");
+        verify(luaExecutor).markFailed(ACTIVITY_ID, SKU_ID, USER_ID, "att-1");
+    }
+
+    @Test
+    void shouldSupersedeFailedAttemptWhenActiveOrderBelongsToAnotherAttempt() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        // 未到 pending 超时，跳过读修复，直接进入 attempt 收敛
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, "att-1"))
+                .thenReturn(Optional.of(System.currentTimeMillis()));
+        when(attemptClaimService.find("att-1"))
+                .thenReturn(Optional.of(attempt(SeckillAttempt.STATUS_FAILED, null)));
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(order(0, "att-old")));
+        when(luaExecutor.supersede(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "SUCCESS:S-1"))
+                .thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("SUCCESS");
+        verify(luaExecutor).supersede(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "SUCCESS:S-1");
+        verify(luaExecutor, never()).markSuccess(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
+        verify(luaExecutor, never()).markFailed(ACTIVITY_ID, SKU_ID, USER_ID, "att-1");
+    }
+
+    @Test
+    void shouldConvergeQueryFromOrderedAttemptWithCancelledOrder() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, "att-1"))
+                .thenReturn(Optional.of(0L));
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.empty());
+        when(attemptClaimService.find("att-1"))
+                .thenReturn(Optional.of(attempt(SeckillAttempt.STATUS_ORDERED, "S-1")));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order(2)));
+        when(luaExecutor.markCancelled(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1"))
+                .thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("CANCELLED");
+        verify(luaExecutor).markCancelled(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
+    }
+
+    @Test
+    void shouldConvergeQueryFromOrderedAttemptWithRefundedOrder() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        when(stateStore.pendingScore(ACTIVITY_ID, SKU_ID, USER_ID, "att-1"))
+                .thenReturn(Optional.of(0L));
+        when(orderRepository.findByActivitySkuUser(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.empty());
+        when(attemptClaimService.find("att-1"))
+                .thenReturn(Optional.of(attempt(SeckillAttempt.STATUS_ORDERED, "S-1")));
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(order(3)));
+        when(luaExecutor.markRefunded(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1"))
+                .thenReturn(true);
+
+        SeckillResultResponse response = service.query(USER_ID, ACTIVITY_ID, SKU_ID);
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(luaExecutor).markRefunded(ACTIVITY_ID, SKU_ID, USER_ID, "att-1", "S-1");
+    }
+
+    @Test
+    void shouldReturnFailedWhenCreateSeesFailedAttempt() {
+        when(stateStore.get(ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(Optional.of(new StateSnapshot(SeckillStateStatus.PENDING, null, "att-1")));
+        when(attemptClaimService.find("att-1"))
+                .thenReturn(Optional.of(attempt(SeckillAttempt.STATUS_FAILED, null)));
+        when(luaExecutor.markFailed(ACTIVITY_ID, SKU_ID, USER_ID, "att-1")).thenReturn(true);
+
+        CreateSeckillOrderResponse response = service.create(USER_ID, request);
+
+        assertThat(response.status()).isEqualTo("FAILED");
+        verifyNoInteractions(tokenService, activityGuard, publisher);
     }
 
     @Test
@@ -249,7 +439,16 @@ class SeckillOrderApplicationServiceTest {
     }
 
     private static SeckillOrder order(int status) {
-        return new SeckillOrder(1L, "S-1", "att-1", ACTIVITY_ID, SKU_ID, USER_ID, 1,
+        return order(status, "att-1");
+    }
+
+    private static SeckillOrder order(int status, String attemptId) {
+        return new SeckillOrder(1L, "S-1", attemptId, ACTIVITY_ID, SKU_ID, USER_ID, 1,
                 new BigDecimal("9.90"), new BigDecimal("9.90"), status, LocalDateTime.now());
+    }
+
+    private static SeckillAttempt attempt(int status, String orderNo) {
+        return new SeckillAttempt("att-1", ACTIVITY_ID, SKU_ID, USER_ID, status, orderNo,
+                LocalDateTime.now());
     }
 }

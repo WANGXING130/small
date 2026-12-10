@@ -40,9 +40,11 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 > 锁使用独立的单节点 Redis `6380`（容器 `redis-lock`），主 Redis `6379` 继续存 stock/state/pending/token。
 > 锁 Redis 不做 HA、不持久化；它不可用时锁获取失败，由 DB 唯一键和状态机兜底。
 
-> 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务、V5 移除演示账号）。从旧版本升级需重建数据库：
+> 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务、V5 移除演示账号、V6 秒杀 attempt 抢占表、V7 attempt 清理索引、V8 attempt 活动清理索引）。从旧版本升级需重建数据库：
 > `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
 > 否则 Flyway 会因历史版本文件缺失而校验失败。
+
+> V6/V7/V8 只由 `mall-seckill-service` 的 Flyway 执行；consumer/job 的 Flyway 为 false，部署时先启动 service 完成迁移，再启动 consumer/job。consumer/job 启动时会校验 `seckill_attempt` 实际列。
 
 ### 2.1 登录与鉴权
 
@@ -71,17 +73,17 @@ Authorization: Bearer <token>
 |---|---|
 | 幂等键 | `(activityId, skuId, userId)` |
 | attempt | 服务端 UUID；写入 `PENDING:<attempt>`，并作为 processed Set 的 member |
-| state | `PENDING:<attempt>` / `SUCCESS:orderNo` / `FAILED` / `CANCELLED:orderNo` |
+| state | `PENDING:<attempt>` / `SUCCESS:orderNo` / `FAILED` / `CANCELLED:orderNo` / `REFUNDED:orderNo` |
 | processed | `seckill:processed:{aid:skuId}` Set，member=attempt |
 | pending | `seckill:pending:{aid:skuId}` ZSet，member=`userId:attempt`，score=预占时间 |
-| 用户锁 | `seckill:lock:<activityId>:<skuId>:<userId>`，SET NX PX，短暂重试、无等待/续期，不做 hash tag |
+| 用户锁 | `seckill:lock:<activityId>:<skuId>:<userId>`，SET NX PX，锁租约 15s；建单事务 `timeout=5`；单体阶段不全局设置 3s，拆出秒杀服务后由其 DataSource 设置 |
 | 消费者 | 锁 + DCL + DB 事务；锁忙保留 pending，不写终态 |
-| 失败 | 先查 active 订单：有单 Success，无单 Failed |
-| 发送失败 | 保持 PENDING，由恢复 Job 按 DB 事实重投或置失败 |
+| 失败 | 先查 active 订单：有单按订单状态收敛；无单 claimFailed，由 attempt 唯一键裁决 ORDERED/FAILED；claim 自身 DB 异常才保留 PENDING |
+| 发送失败 | 保持 PENDING；恢复 Job 到期后锁内 claim FAILED 并回补库存，不再重投 |
 | MQ 异常 | 记录日志后 ACK，不重试；pending 清单兜底 |
-| 补偿 | 超时恢复 Job：有单补 SUCCESS/CANCELLED，无单有界重投，state 缺失幂等回补库存 |
+| 补偿 | 超时恢复 Job：锁内重读 state/order/attempt；有单补 SUCCESS/CANCELLED/REFUNDED，无单 claim FAILED；state 缺失幂等回补库存 |
 | 读修复 | 查询发现 PENDING 超时，直接查 DB 活跃订单并补状态 |
-| 关单 | 与消费者共用用户+SKU 锁；支持 `PENDING -> CANCELLED` 并回补库存 |
+| 关单 | 与消费者共用用户+SKU 锁；支持 `PENDING -> CANCELLED` 并回补库存；DB 是最终事实，Redis 终态 best-effort，查询按 DB 兜底 |
 
 详细流程见 `docs/DCL版-实施说明.md`。
 
@@ -103,9 +105,11 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-01）：**156 个单测通过**；冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、普通订单超时关单、库存划拨与活动结束回收均通过；**broker 停机演练**：下单保持 PENDING，broker 恢复后 Job 重投并成功建单（约 19s）；跨用户 `clientRequestId` 隔离、20 并发同一幂等键返回同一单、不同请求体重放拒绝、过期支付拒绝、库存种子保护、有未支付订单时回收保护均通过；pay-test 覆盖同步支付、重复支付幂等、退款与重复退款、秒杀订单支付；退款只回补普通库存、不重复回补；活动创建幂等、已结束活动手动取消、交易对账 Redis key 缺失告警均实测通过；支付对账自动修复、交易对账均有覆盖；终态 `state=SUCCESS:orderNo` 后 pending/retry 清空，processed Set 命中，锁释放；XXL-Job 双模式、Job 指标、Prometheus 三个 target 与 9 条告警规则已接入并验证；延迟关单实测：普通/秒杀订单 10s 超时自动关闭，停掉 close consumer 后由兜底 Job 关闭。
+本地验证（2026-12-10，attempt 归属、state TTL、关单读路径兜底与 Redis 发号器接入后）：**218 个用例通过（202 个单测 + 16 个 Testcontainers）**，0 跳过。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
-CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp clean test`。
+另含 16 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。
+
+CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dapi.version=1.44 clean test`，并在 Testcontainers 被跳过时让 CI 失败。
 
 手工：
 
@@ -192,7 +196,7 @@ seckill:
     retention-hours: 72
   lock:
     enabled: true
-    lease-millis: 30000
+    lease-millis: 15000
     redis:
       host: localhost
       port: 6380
@@ -200,10 +204,14 @@ seckill:
       timeout-millis: 2000
   pending:
     timeout-millis: 15000
-    scan-interval-ms: 30000
+    scan-interval-ms: 60000
     batch: 200
-    max-retry: 5
-    backoff-millis: 30000
+  attempt:
+    # 主清理按 activity.end_time + state.retentionHours；retention-days 只用于孤儿 attempt 兜底
+    retention-days: 30
+    clean-batch: 5000
+    clean-interval-ms: 600000
+    startup-check: true
   job:
     close-interval-ms: 300000
     close-batch: 200
@@ -249,12 +257,14 @@ docker compose --profile monitoring up -d prometheus alertmanager
 
 ## 8. 已知边界（按业务取舍）
 
-- **发送失败/消息丢失**：state 保持 PENDING；恢复 Job 在 `timeout-millis` 后按 DB 事实重投，超过 `max-retry` 或活动结束后置 FAILED 并回补库存。
-- **秒杀建单消费链路无 MQ 重试**：瞬时失败、解析失败、DB 抖动仍表现为 PENDING/FAILED，但由 pending 清单和恢复 Job 兜底；关单链路有独立 DLQ。
-- **锁忙**：消费者短暂重试，仍忙则保留 pending，不再直接丢账。
-- **锁租约**：DB 事务超过 lease 时可能有第二个消费者进入；state 要求 attempt 精确匹配 + DB 条件更新/唯一键兜底。
+- **发送失败/消息丢失**：state 保持 PENDING；恢复 Job 在 `timeout-millis` 后锁内按 DB 事实收敛，无单则 claim FAILED 并回补库存，不再重投；最坏收敛约 `timeout + scan-interval`（默认 ~75s）。
+- **秒杀建单消费链路无 MQ 重试**：瞬时失败、解析失败、DB 抖动会直接 claim FAILED，由用户重试；pending 清单和恢复 Job 只兜底“消息没被可靠处理”。
+- **锁忙**：消费者短暂重试，仍忙则保留 pending，由恢复 Job 在锁内收敛。
+- **锁租约**：lease 15s、事务 timeout 5s；单体阶段不全局设置 `innodb_lock_wait_timeout=3`，拆出秒杀服务后由其 DataSource 设置；即使租约过期，attempt 唯一键仍能裁决，不允许重复订单。
 - **state 缺失**：恢复 Job 以 pending 清单为凭据，幂等回补库存；查询可回落 DB。
-- **FAILED 误判**：极端的 commit 可见性问题仍可能把已有订单判成 FAILED，需要用户重试或后续对账修正。
+- **Job 调度**：`mall-job` 配置 `spring.task.scheduling.pool.size=4`，避免 pending/cleanup/关单/回收互相阻塞，同时给 Hikari 连接池留余量；开启优雅关闭；生产可切 XXL-Job 分片。
+- **attempt 清理**：主路径按活动结束时间清理，只处理 `end_time + state.retentionHours < now` 且 `created_at < cutoff` 的 attempt；删除前再确认该用户 state 字段和 pending 成员都不存在，活动和 state 存活期间不会删；`retention-days` 只兜底孤儿 attempt。因此活动窗口不再受固定 retention 限制。
+- **commit 结果未知**：订单与 ORDERED 同事务，claimFailed 通过 attempt 主键裁决；只有 claim 本身写不进去时才保留 PENDING。
 - **Redis 整体不可用**：主 Redis 不可用时秒杀状态/库存无法自愈；锁 Redis 是单节点、不做 HA，不可用时消费者/关单/恢复 Job 的锁获取失败，依赖 DB 唯一键和状态机兜底。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
 - 已接入 JWT + USER/ADMIN 角色；演示账号只在 `local` profile 创建，生产需通过运维流程创建管理员并注入 `JWT_SECRET`；Actuator 默认仅 ADMIN 可访问，`local` profile 才匿名开放，job/consumer 的 Actuator 仍需按网络策略收紧。
@@ -263,7 +273,8 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
 - 普通下单与秒杀仍在同一应用/DB，后续按微服务拆分。
 - 秒杀库存回收默认在活动结束后 30 分钟执行；有未支付秒杀订单时不会回收，避免关单回补到已清零的秒杀库存；退款直接回补普通库存，不参与活动库存回收。
-- 关单以 RocketMQ 定时消息为主、Job 兜底；消息丢失/消费者停机时最长约 6 分钟（5 分钟扫描间隔 + 60s grace）由 Job 关闭。
+- 关单以 RocketMQ 定时消息为主、Job 兜底；消息丢失/消费者停机时最长约 6 分钟（5 分钟扫描间隔 + 60s grace）由 Job 关闭。DB 是订单状态最终事实；Redis 终态写入失败会记录 `seckill_cancel_state_write_error_total`（`SeckillCancelStateWriteError` 告警），结果查询和重复下单按 state 的 orderNo 唯一索引查 DB 兜底并 best-effort 修复 Redis。
+- 订单/支付/退款号由 `RedisIdWorker` 在 DB 事务外生成，避免持有行锁时等待 Redis INCR；计数器依赖主 Redis 持久化且不淘汰。
 - Job 支持 Spring Scheduling 与 XXL-Job 双模式；xxl-job-admin 未包含在本仓库，需要外部部署。
 - 监控已接入 Prometheus/Alertmanager，但 Alertmanager receiver 是占位 webhook，未接真实通知渠道。
 
@@ -274,6 +285,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **状态推进**：订单、支付、退款全部使用条件 UPDATE（CAS），禁止无条件覆盖；重复请求必须幂等返回。
 - **支付/关单竞态**：两者竞争 `status=0`，只有一方成功；支付前校验订单待支付，关单只处理仍待支付的订单。
 - **秒杀权威**：Redis 只是流量与状态闸门，DB 订单/库存是最终事实；Redis 状态缺失时以 DB 为准修复。
+- **attempt 仲裁**：消费者建单写 `seckill_attempt ORDERED`，失败/恢复 Job 在用户+SKU 锁内写 `FAILED`；`attempt_id` 唯一键决定谁赢，避免查不到未提交订单而误判。
 - **消息语义**：延迟关单消息只携带 `orderNo`，消费者以 DB 为准；消费失败重投，耗尽进 DLQ；Job 始终兜底。
 - **退款回补顺序**：先锁库存行 → 写 `REFUND:<orderNo>:<skuId>` 流水 → 条件回补库存；流水冲突即幂等跳过。
 

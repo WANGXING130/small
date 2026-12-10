@@ -4,6 +4,7 @@ import com.mall.payment.entity.PaymentReconcileResult;
 import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.entity.TradeReconcileResult;
 import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.seckill.core.service.SeckillAttemptCleanupService;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.SeckillRefundStateService;
@@ -37,6 +38,8 @@ class JobTasksTest {
     @Mock
     private SeckillRefundStateService seckillRefundStateService;
     @Mock
+    private SeckillAttemptCleanupService attemptCleanupService;
+    @Mock
     private TradeReconcileService tradeReconcileService;
 
     private final SeckillProperties properties = new SeckillProperties();
@@ -47,7 +50,7 @@ class JobTasksTest {
     void setUp() {
         tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
                 pendingRecoveryService, paymentReconcileService, seckillRefundStateService,
-                tradeReconcileService, properties, registry);
+                attemptCleanupService, tradeReconcileService, properties, registry);
     }
 
     @Test
@@ -103,6 +106,18 @@ class JobTasksTest {
         assertThat(registry.find("seckill_job_events_total")
                 .tag("event", "seckill_refund_state_dead_retry_success").counter().count())
                 .isEqualTo(1.0);
+    }
+
+    @Test
+    void shouldCleanupSeckillAttempts() {
+        when(attemptCleanupService.cleanup()).thenReturn(3);
+
+        int count = tasks.cleanupSeckillAttempts();
+
+        assertThat(count).isEqualTo(3);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "seckill_attempt_cleaned").counter().count())
+                .isEqualTo(3.0);
     }
 
     @Test

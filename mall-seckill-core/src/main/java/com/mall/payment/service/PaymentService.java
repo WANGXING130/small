@@ -16,6 +16,7 @@ import com.mall.trade.service.RefundStockService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -39,6 +40,7 @@ public class PaymentService {
     private final RefundNoGenerator refundNoGenerator;
     private final RefundStockService refundStockService;
     private final SeckillRefundStateService seckillRefundStateService;
+    private final TransactionOperations transactionOperations;
 
     public PaymentService(PayOrderRepository payOrderRepository,
                           PayRefundRepository payRefundRepository,
@@ -46,7 +48,8 @@ public class PaymentService {
                           PayNoGenerator payNoGenerator,
                           RefundNoGenerator refundNoGenerator,
                           RefundStockService refundStockService,
-                          SeckillRefundStateService seckillRefundStateService) {
+                          SeckillRefundStateService seckillRefundStateService,
+                          TransactionOperations transactionOperations) {
         this.payOrderRepository = payOrderRepository;
         this.payRefundRepository = payRefundRepository;
         this.orderGateway = orderGateway;
@@ -54,10 +57,17 @@ public class PaymentService {
         this.refundNoGenerator = refundNoGenerator;
         this.refundStockService = refundStockService;
         this.seckillRefundStateService = seckillRefundStateService;
+        this.transactionOperations = transactionOperations;
     }
 
-    @Transactional
     public PaymentResponse create(long userId, CreatePaymentRequest request) {
+        // 支付单号在事务外生成，避免持有支付/订单行锁时等待 Redis INCR
+        String payNo = payNoGenerator.next();
+        return transactionOperations.execute(status -> createInTransaction(userId, request, payNo));
+    }
+
+    private PaymentResponse createInTransaction(long userId, CreatePaymentRequest request,
+                                                String payNo) {
         PayableOrder order = orderGateway.find(request.orderNo())
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
         if (order.userId() != userId) {
@@ -95,7 +105,6 @@ public class PaymentService {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已超时");
         }
 
-        String payNo = payNoGenerator.next();
         try {
             payOrderRepository.insert(payNo, order.bizType(), order.orderNo(), userId, order.amount());
         } catch (DuplicateKeyException e) {
@@ -150,8 +159,15 @@ public class PaymentService {
     /**
      * 同步 mock 退款：支付记录 1→4、订单 1→3、写退款记录；重复退款幂等。
      */
-    @Transactional
     public RefundResponse refund(long userId, String payNo, String reason) {
+        // 退款单号在事务外生成，避免持有支付行锁时等待 Redis INCR
+        String refundNo = refundNoGenerator.next();
+        return transactionOperations.execute(status ->
+                refundInTransaction(userId, payNo, reason, refundNo));
+    }
+
+    private RefundResponse refundInTransaction(long userId, String payNo, String reason,
+                                               String refundNo) {
         PayOrder pay = payOrderRepository.findByPayNoForUpdate(payNo)
                 .filter(value -> value.userId() == userId)
                 .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
@@ -182,13 +198,11 @@ public class PaymentService {
 
         if (pay.bizType() == PaymentOrderGateway.BIZ_SECKILL) {
             // 秒杀退款：只回补普通库存，Redis state 在事务提交后改成 REFUNDED
-            String refundNo = refundNoGenerator.next();
             seckillRefundStateService.schedule(refundNo, pay.orderNo());
             payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
                     pay.amount(), reason);
             return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");
         }
-        String refundNo = refundNoGenerator.next();
         payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
                 pay.amount(), reason);
         return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");

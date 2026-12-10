@@ -18,6 +18,7 @@ public class SeckillProperties {
     private Pending pending = new Pending();
     private Payment payment = new Payment();
     private Close close = new Close();
+    private Attempt attempt = new Attempt();
 
     public Mq getMq() {
         return mq;
@@ -97,6 +98,14 @@ public class SeckillProperties {
 
     public void setClose(Close close) {
         this.close = close;
+    }
+
+    public Attempt getAttempt() {
+        return attempt;
+    }
+
+    public void setAttempt(Attempt attempt) {
+        this.attempt = attempt;
     }
 
     public static class Mq {
@@ -398,7 +407,11 @@ public class SeckillProperties {
 
     public static class Lock {
         private boolean enabled = true;
-        private long leaseMillis = 30000;
+        /**
+         * 必须明显大于秒杀建单事务的硬上限（连接获取 + innodb 锁等待 + 提交），
+         * 否则锁会在事务提交前过期，恢复 Job 可能抢进来。
+         */
+        private long leaseMillis = 15000;
         /**
          * 专用锁 Redis：单节点，仅存放 seckill:lock:*，不参与库存 Lua。
          */
@@ -635,19 +648,11 @@ public class SeckillProperties {
         /**
          * 恢复 Job 的扫描间隔。
          */
-        private long scanIntervalMs = 30000;
+        private long scanIntervalMs = 60000;
         /**
          * 单轮最多处理的 pending 数量。
          */
         private int batch = 200;
-        /**
-         * 同一笔预占最多重投次数，超过后置为 FAILED 并回补库存。
-         */
-        private int maxRetry = 5;
-        /**
-         * 重投后的退避时间。
-         */
-        private long backoffMillis = 30000;
 
         public long getTimeoutMillis() {
             return timeoutMillis;
@@ -672,21 +677,48 @@ public class SeckillProperties {
         public void setBatch(int batch) {
             this.batch = batch;
         }
+    }
 
-        public int getMaxRetry() {
-            return maxRetry;
+    /**
+     * seckill_attempt 抢占表的保留与清理。
+     * 主清理按 activity.end_time + state.retentionHours；retentionDays 仅兜底孤儿 attempt。
+     */
+    public static class Attempt {
+        private int retentionDays = 30;
+        private int cleanBatch = 5000;
+        private long cleanIntervalMs = 600_000L;
+        private boolean startupCheck = true;
+
+        public int getRetentionDays() {
+            return retentionDays;
         }
 
-        public void setMaxRetry(int maxRetry) {
-            this.maxRetry = maxRetry;
+        public void setRetentionDays(int retentionDays) {
+            this.retentionDays = retentionDays;
         }
 
-        public long getBackoffMillis() {
-            return backoffMillis;
+        public int getCleanBatch() {
+            return cleanBatch;
         }
 
-        public void setBackoffMillis(long backoffMillis) {
-            this.backoffMillis = backoffMillis;
+        public void setCleanBatch(int cleanBatch) {
+            this.cleanBatch = cleanBatch;
+        }
+
+        public long getCleanIntervalMs() {
+            return cleanIntervalMs;
+        }
+
+        public void setCleanIntervalMs(long cleanIntervalMs) {
+            this.cleanIntervalMs = cleanIntervalMs;
+        }
+
+        public boolean isStartupCheck() {
+            return startupCheck;
+        }
+
+        public void setStartupCheck(boolean startupCheck) {
+            this.startupCheck = startupCheck;
         }
     }
 }

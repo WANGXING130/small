@@ -7,6 +7,7 @@ import com.mall.seckill.core.redis.RedisDistributedLock;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.redis.SeckillLuaExecutor;
 import com.mall.seckill.core.repository.SeckillOrderRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,12 +43,13 @@ class SeckillCancelServiceTest {
     @Mock
     private RedisDistributedLock lock;
 
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private SeckillCancelService service;
 
     @BeforeEach
     void setUp() {
         service = new SeckillCancelService(orderRepository, cancelTxService, luaExecutor,
-                new SeckillKeyBuilder(), lock);
+                new SeckillKeyBuilder(), lock, registry);
         lenient().when(lock.tryLock(anyString(), anyString())).thenReturn(true);
     }
 
@@ -99,5 +101,22 @@ class SeckillCancelServiceTest {
 
         assertThat(cancelled).isZero();
         verifyNoInteractions(cancelTxService, luaExecutor);
+    }
+
+    @Test
+    void shouldStillCloseWhenRedisStateWriteFails() {
+        when(orderRepository.findByOrderNo("S-1")).thenReturn(Optional.of(
+                new SeckillOrder(1L, "S-1", "att-1", 1001L, 2001L, 9L, 1,
+                        new BigDecimal("10.00"), new BigDecimal("10.00"), 0,
+                        LocalDateTime.now().minusSeconds(1))));
+        when(cancelTxService.cancel(ORDER)).thenReturn(true);
+        when(luaExecutor.markCancelled(1001L, 2001L, 9L, "att-1", "S-1"))
+                .thenThrow(new RuntimeException("redis down"));
+
+        CloseResult result = service.cancelOne("S-1");
+
+        assertThat(result.status()).isEqualTo(CloseResult.Status.CLOSED);
+        assertThat(registry.counter("seckill_cancel_state_write_error_total").count())
+                .isEqualTo(1.0);
     }
 }

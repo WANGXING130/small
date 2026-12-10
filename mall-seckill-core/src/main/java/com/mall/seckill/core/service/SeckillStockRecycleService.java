@@ -98,7 +98,6 @@ public class SeckillStockRecycleService {
             // 先关状态入口，避免在途消费者在 stock key 删除后 markFailed 把库存 key 重建出来
             redis.delete(keys.stateKey(activityId, skuId));
             redis.delete(keys.pendingKey(activityId, skuId));
-            redis.delete(keys.pendingRetryKey(activityId, skuId));
             redis.delete(keys.processedKey(activityId, skuId));
             redis.delete(keys.stockKey(activityId, skuId));
         }

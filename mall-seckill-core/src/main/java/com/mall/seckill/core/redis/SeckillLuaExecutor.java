@@ -1,6 +1,7 @@
 package com.mall.seckill.core.redis;
 
 import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.seckill.core.service.SeckillActivityGuard;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -23,24 +24,28 @@ public class SeckillLuaExecutor {
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
     private final SeckillProperties properties;
+    private final SeckillActivityGuard activityGuard;
     private final DefaultRedisScript<String> deductScript;
     private final DefaultRedisScript<Long> successScript;
     private final DefaultRedisScript<Long> failScript;
     private final DefaultRedisScript<Long> cancelScript;
     private final DefaultRedisScript<Long> refundScript;
     private final DefaultRedisScript<Long> repairScript;
+    private final DefaultRedisScript<Long> supersedeScript;
 
     public SeckillLuaExecutor(StringRedisTemplate redis, SeckillKeyBuilder keys,
-                              SeckillProperties properties) {
+                              SeckillProperties properties, SeckillActivityGuard activityGuard) {
         this.redis = redis;
         this.keys = keys;
         this.properties = properties;
+        this.activityGuard = activityGuard;
         this.deductScript = loadScript("lua/seckill_state_deduct.lua", String.class);
         this.successScript = loadScript("lua/seckill_state_success.lua", Long.class);
         this.failScript = loadScript("lua/seckill_state_fail.lua", Long.class);
         this.cancelScript = loadScript("lua/seckill_state_cancel.lua", Long.class);
         this.refundScript = loadScript("lua/seckill_state_refund.lua", Long.class);
         this.repairScript = loadScript("lua/seckill_state_repair.lua", Long.class);
+        this.supersedeScript = loadScript("lua/seckill_state_supersede.lua", Long.class);
     }
 
     public String deduct(long activityId, long skuId, long userId, String attempt,
@@ -64,8 +69,7 @@ public class SeckillLuaExecutor {
         Long result = redis.execute(successScript,
                 List.of(keys.stateKey(activityId, skuId),
                         keys.processedKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
-                        keys.pendingRetryKey(activityId, skuId)),
+                        keys.pendingKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
@@ -76,8 +80,7 @@ public class SeckillLuaExecutor {
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
                         keys.processedKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
-                        keys.pendingRetryKey(activityId, skuId)),
+                        keys.pendingKey(activityId, skuId)),
                 String.valueOf(userId), attempt,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
@@ -88,8 +91,7 @@ public class SeckillLuaExecutor {
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
                         keys.processedKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
-                        keys.pendingRetryKey(activityId, skuId)),
+                        keys.pendingKey(activityId, skuId)),
                 String.valueOf(userId), attempt, orderNo,
                 String.valueOf(processedTtlSeconds()));
         return result != null && result == 1L;
@@ -103,10 +105,26 @@ public class SeckillLuaExecutor {
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
                         keys.processedKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
-                        keys.pendingRetryKey(activityId, skuId)),
+                        keys.pendingKey(activityId, skuId)),
                 String.valueOf(userId), attempt == null ? "" : attempt, orderNo,
-                String.valueOf(processedTtlSeconds()));
+                String.valueOf(processedTtlSeconds()), String.valueOf(stateTtlSeconds(activityId)));
+        return result != null && result == 1L;
+    }
+
+    /**
+     * 本 attempt 的预占被另一个 attempt 的活跃订单取代：
+     * 释放本 attempt 的库存预占，并把 state 写成旧订单的终态。
+     * 只有当前 state 恰好是本 attempt 的 PENDING 时才会执行。
+     */
+    public boolean supersede(long activityId, long skuId, long userId, String attempt,
+                             String targetState) {
+        Long result = redis.execute(supersedeScript,
+                List.of(keys.stockKey(activityId, skuId),
+                        keys.stateKey(activityId, skuId),
+                        keys.processedKey(activityId, skuId),
+                        keys.pendingKey(activityId, skuId)),
+                String.valueOf(userId), attempt, targetState,
+                String.valueOf(processedTtlSeconds()), String.valueOf(stateTtlSeconds(activityId)));
         return result != null && result == 1L;
     }
 
@@ -124,10 +142,10 @@ public class SeckillLuaExecutor {
                 List.of(keys.stockKey(activityId, skuId),
                         keys.stateKey(activityId, skuId),
                         keys.processedKey(activityId, skuId),
-                        keys.pendingKey(activityId, skuId),
-                        keys.pendingRetryKey(activityId, skuId)),
+                        keys.pendingKey(activityId, skuId)),
                 String.valueOf(userId), attempt, targetState == null ? "" : targetState,
-                restoreStock ? "1" : "0", String.valueOf(processedTtlSeconds()));
+                restoreStock ? "1" : "0", String.valueOf(stateTtlSeconds(activityId)),
+                String.valueOf(processedTtlSeconds()));
         return result == null ? 0 : result.intValue();
     }
 
@@ -137,6 +155,25 @@ public class SeckillLuaExecutor {
 
     private long processedTtlSeconds() {
         return Math.max(1, properties.getState().getRetentionHours()) * 3600L;
+    }
+
+    /**
+     * state 是 key 级 TTL：活动进行中必须至少保留到 end + retention。
+     * 活动快照不可用时退化为 retention，避免因为 Redis 异常阻断终态写入。
+     */
+    private long stateTtlSeconds(long activityId) {
+        long retention = processedTtlSeconds();
+        try {
+            return activityGuard.getWindow(activityId)
+                    .map(window -> {
+                        long remaining = Math.max(0,
+                                window.endMillis() - System.currentTimeMillis()) / 1000L;
+                        return Math.max(60L, remaining + retention);
+                    })
+                    .orElse(retention);
+        } catch (RuntimeException e) {
+            return retention;
+        }
     }
 
     private static <T> DefaultRedisScript<T> loadScript(String path, Class<T> resultType) {

@@ -37,6 +37,18 @@ public class SeckillJobScheduler {
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.attempt.clean-interval-ms:3600000}")
+    public void cleanupSeckillAttempts() {
+        try {
+            int count = tasks.cleanupSeckillAttempts();
+            if (count > 0) {
+                log.info("seckill attempt cleanup finished, deleted={}", count);
+            }
+        } catch (Exception e) {
+            log.error("seckill attempt cleanup job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.payment.reconcile-interval-ms:60000}")
     public void reconcilePayments() {
         try {

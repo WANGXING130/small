@@ -58,7 +58,7 @@ seckill:
     retention-hours: 72
   lock:
     enabled: true
-    lease-millis: 30000
+    lease-millis: 15000
     redis:
       host: localhost
       port: 6380
@@ -66,10 +66,13 @@ seckill:
       timeout-millis: 2000
   pending:
     timeout-millis: 15000
-    scan-interval-ms: 30000
+    scan-interval-ms: 60000
     batch: 200
-    max-retry: 5
-    backoff-millis: 30000
+  attempt:
+    retention-days: 30
+    clean-batch: 5000
+    clean-interval-ms: 600000
+    startup-check: true
   cancel:
     release-quota: true
   payment:

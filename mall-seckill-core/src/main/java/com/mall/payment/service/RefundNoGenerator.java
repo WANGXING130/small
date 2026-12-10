@@ -1,18 +1,18 @@
 package com.mall.payment.service;
 
+import com.mall.seckill.core.id.RedisIdWorker;
 import org.springframework.stereotype.Component;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.concurrent.ThreadLocalRandom;
 
 @Component
 public class RefundNoGenerator {
 
-    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+    private final RedisIdWorker idWorker;
+
+    public RefundNoGenerator(RedisIdWorker idWorker) {
+        this.idWorker = idWorker;
+    }
 
     public String next() {
-        return "R" + LocalDateTime.now().format(FORMATTER)
-                + String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
+        return "R" + idWorker.nextId("refund");
     }
 }

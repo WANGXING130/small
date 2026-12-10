@@ -64,6 +64,15 @@ groups:
           summary: "延迟关单进入死信"
           description: "关单消息重试耗尽，需要按 orderNo 人工重放"
 
+      - alert: SeckillCancelStateWriteError
+        expr: increase(seckill_cancel_state_write_error_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "秒杀关单 DB 已取消但 Redis 终态写失败"
+          description: "写失败会由结果查询/重复下单按 DB 兜底修复；持续出现时检查 Redis 与锁"
+
       - alert: OrderCloseMessageError
         expr: increase(order_close_messages_total{result="ERROR"}[5m]) > 0
         for: 5m
