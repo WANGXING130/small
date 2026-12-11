@@ -3,21 +3,18 @@ package com.mall.seckill.core.properties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * DCL 配置：pending 清单 + 超时恢复 Job 负责异常路径收敛。
+ * seckill 专属配置：MQ、令牌、取消、state、锁、pending、attempt。
+ * 订单/关单/支付/Job 配置已拆到 {@code com.mall.infra.properties}。
  */
 @ConfigurationProperties(prefix = "seckill")
 public class SeckillProperties {
 
     private Mq mq = new Mq();
-    private Order order = new Order();
     private Token token = new Token();
-    private Job job = new Job();
     private Cancel cancel = new Cancel();
     private State state = new State();
     private Lock lock = new Lock();
     private Pending pending = new Pending();
-    private Payment payment = new Payment();
-    private Close close = new Close();
     private Attempt attempt = new Attempt();
 
     public Mq getMq() {
@@ -28,28 +25,12 @@ public class SeckillProperties {
         this.mq = mq;
     }
 
-    public Order getOrder() {
-        return order;
-    }
-
-    public void setOrder(Order order) {
-        this.order = order;
-    }
-
     public Token getToken() {
         return token;
     }
 
     public void setToken(Token token) {
         this.token = token;
-    }
-
-    public Job getJob() {
-        return job;
-    }
-
-    public void setJob(Job job) {
-        this.job = job;
     }
 
     public Cancel getCancel() {
@@ -82,22 +63,6 @@ public class SeckillProperties {
 
     public void setPending(Pending pending) {
         this.pending = pending;
-    }
-
-    public Payment getPayment() {
-        return payment;
-    }
-
-    public void setPayment(Payment payment) {
-        this.payment = payment;
-    }
-
-    public Close getClose() {
-        return close;
-    }
-
-    public void setClose(Close close) {
-        this.close = close;
     }
 
     public Attempt getAttempt() {
@@ -165,18 +130,6 @@ public class SeckillProperties {
         }
     }
 
-    public static class Order {
-        private int payTimeoutSeconds = 900;
-
-        public int getPayTimeoutSeconds() {
-            return payTimeoutSeconds;
-        }
-
-        public void setPayTimeoutSeconds(int payTimeoutSeconds) {
-            this.payTimeoutSeconds = payTimeoutSeconds;
-        }
-    }
-
     public static class Token {
         private String secret = "dev-secret-change-me";
         private int ttlSeconds = 60;
@@ -195,186 +148,6 @@ public class SeckillProperties {
 
         public void setTtlSeconds(int ttlSeconds) {
             this.ttlSeconds = ttlSeconds;
-        }
-    }
-
-    public static class Job {
-        /**
-         * scheduling：Spring @Scheduled（默认，本地单实例）；xxl：XXL-Job 执行器。
-         */
-        private String mode = "scheduling";
-        private Xxl xxl = new Xxl();
-        private long closeIntervalMs = 30000;
-        private int closeBatch = 200;
-        private long normalCloseIntervalMs = 30000;
-        private int normalCloseBatch = 200;
-        private long recycleIntervalMs = 60000;
-        private int recycleBatch = 50;
-        private int recycleGraceSeconds = 1800;
-        private long tradeReconcileIntervalMs = 60000;
-        private int tradeReconcileBatch = 50;
-
-        public String getMode() {
-            return mode;
-        }
-
-        public void setMode(String mode) {
-            this.mode = mode;
-        }
-
-        public Xxl getXxl() {
-            return xxl;
-        }
-
-        public void setXxl(Xxl xxl) {
-            this.xxl = xxl;
-        }
-
-        public long getCloseIntervalMs() {
-            return closeIntervalMs;
-        }
-
-        public void setCloseIntervalMs(long closeIntervalMs) {
-            this.closeIntervalMs = closeIntervalMs;
-        }
-
-        public int getCloseBatch() {
-            return closeBatch;
-        }
-
-        public void setCloseBatch(int closeBatch) {
-            this.closeBatch = closeBatch;
-        }
-
-        public long getNormalCloseIntervalMs() {
-            return normalCloseIntervalMs;
-        }
-
-        public void setNormalCloseIntervalMs(long normalCloseIntervalMs) {
-            this.normalCloseIntervalMs = normalCloseIntervalMs;
-        }
-
-        public int getNormalCloseBatch() {
-            return normalCloseBatch;
-        }
-
-        public void setNormalCloseBatch(int normalCloseBatch) {
-            this.normalCloseBatch = normalCloseBatch;
-        }
-
-        public long getRecycleIntervalMs() {
-            return recycleIntervalMs;
-        }
-
-        public void setRecycleIntervalMs(long recycleIntervalMs) {
-            this.recycleIntervalMs = recycleIntervalMs;
-        }
-
-        public int getRecycleBatch() {
-            return recycleBatch;
-        }
-
-        public void setRecycleBatch(int recycleBatch) {
-            this.recycleBatch = recycleBatch;
-        }
-
-        public int getRecycleGraceSeconds() {
-            return recycleGraceSeconds;
-        }
-
-        public void setRecycleGraceSeconds(int recycleGraceSeconds) {
-            this.recycleGraceSeconds = recycleGraceSeconds;
-        }
-
-        public long getTradeReconcileIntervalMs() {
-            return tradeReconcileIntervalMs;
-        }
-
-        public void setTradeReconcileIntervalMs(long tradeReconcileIntervalMs) {
-            this.tradeReconcileIntervalMs = tradeReconcileIntervalMs;
-        }
-
-        public int getTradeReconcileBatch() {
-            return tradeReconcileBatch;
-        }
-
-        public void setTradeReconcileBatch(int tradeReconcileBatch) {
-            this.tradeReconcileBatch = tradeReconcileBatch;
-        }
-
-        public static class Xxl {
-            private String adminAddresses = "";
-            private String accessToken = "";
-            private String appname = "mall-job";
-            private String address = "";
-            private String ip = "";
-            private int port = 9999;
-            private String logPath = "./logs/xxl-job";
-            private int logRetentionDays = 30;
-
-            public String getAdminAddresses() {
-                return adminAddresses;
-            }
-
-            public void setAdminAddresses(String adminAddresses) {
-                this.adminAddresses = adminAddresses;
-            }
-
-            public String getAccessToken() {
-                return accessToken;
-            }
-
-            public void setAccessToken(String accessToken) {
-                this.accessToken = accessToken;
-            }
-
-            public String getAppname() {
-                return appname;
-            }
-
-            public void setAppname(String appname) {
-                this.appname = appname;
-            }
-
-            public String getAddress() {
-                return address;
-            }
-
-            public void setAddress(String address) {
-                this.address = address;
-            }
-
-            public String getIp() {
-                return ip;
-            }
-
-            public void setIp(String ip) {
-                this.ip = ip;
-            }
-
-            public int getPort() {
-                return port;
-            }
-
-            public void setPort(int port) {
-                this.port = port;
-            }
-
-            public String getLogPath() {
-                return logPath;
-            }
-
-            public void setLogPath(String logPath) {
-                this.logPath = logPath;
-            }
-
-            public int getLogRetentionDays() {
-                return logRetentionDays;
-            }
-
-            public void setLogRetentionDays(int logRetentionDays) {
-                this.logRetentionDays = logRetentionDays;
-            }
         }
     }
 
@@ -487,153 +260,6 @@ public class SeckillProperties {
             public void setTimeoutMillis(long timeoutMillis) {
                 this.timeoutMillis = timeoutMillis;
             }
-        }
-    }
-
-    /**
-     * 延迟关单配置。
-     */
-    public static class Close {
-        private boolean mqEnabled = true;
-        private String normalTopic = "ORDER_CLOSE_NORMAL";
-        private String seckillTopic = "ORDER_CLOSE_SECKILL";
-        private String producerGroup = "order-close-producer-group";
-        private String normalConsumerGroup = "order-close-normal-group";
-        private String seckillConsumerGroup = "order-close-seckill-group";
-        private String dlqConsumerGroup = "order-close-dlq-group";
-        private int maxReconsumeTimes = 5;
-        private int fallbackGraceSeconds = 60;
-
-        public boolean isMqEnabled() {
-            return mqEnabled;
-        }
-
-        public void setMqEnabled(boolean mqEnabled) {
-            this.mqEnabled = mqEnabled;
-        }
-
-        public String getNormalTopic() {
-            return normalTopic;
-        }
-
-        public void setNormalTopic(String normalTopic) {
-            this.normalTopic = normalTopic;
-        }
-
-        public String getSeckillTopic() {
-            return seckillTopic;
-        }
-
-        public void setSeckillTopic(String seckillTopic) {
-            this.seckillTopic = seckillTopic;
-        }
-
-        public String getProducerGroup() {
-            return producerGroup;
-        }
-
-        public void setProducerGroup(String producerGroup) {
-            this.producerGroup = producerGroup;
-        }
-
-        public String getNormalConsumerGroup() {
-            return normalConsumerGroup;
-        }
-
-        public void setNormalConsumerGroup(String normalConsumerGroup) {
-            this.normalConsumerGroup = normalConsumerGroup;
-        }
-
-        public String getSeckillConsumerGroup() {
-            return seckillConsumerGroup;
-        }
-
-        public void setSeckillConsumerGroup(String seckillConsumerGroup) {
-            this.seckillConsumerGroup = seckillConsumerGroup;
-        }
-
-        public String getDlqConsumerGroup() {
-            return dlqConsumerGroup;
-        }
-
-        public void setDlqConsumerGroup(String dlqConsumerGroup) {
-            this.dlqConsumerGroup = dlqConsumerGroup;
-        }
-
-        public int getMaxReconsumeTimes() {
-            return maxReconsumeTimes;
-        }
-
-        public void setMaxReconsumeTimes(int maxReconsumeTimes) {
-            this.maxReconsumeTimes = maxReconsumeTimes;
-        }
-
-        public int getFallbackGraceSeconds() {
-            return fallbackGraceSeconds;
-        }
-
-        public void setFallbackGraceSeconds(int fallbackGraceSeconds) {
-            this.fallbackGraceSeconds = fallbackGraceSeconds;
-        }
-    }
-
-    /**
-     * 支付与对账配置。
-     */
-    public static class Payment {
-        private long reconcileIntervalMs = 60000;
-        private int reconcileBatch = 200;
-        private long refundStateIntervalMs = 30000;
-        private int refundStateBatch = 100;
-        private int refundStateMaxAttempts = 5;
-        private long refundStateBackoffSeconds = 30;
-
-        public long getReconcileIntervalMs() {
-            return reconcileIntervalMs;
-        }
-
-        public void setReconcileIntervalMs(long reconcileIntervalMs) {
-            this.reconcileIntervalMs = reconcileIntervalMs;
-        }
-
-        public int getReconcileBatch() {
-            return reconcileBatch;
-        }
-
-        public void setReconcileBatch(int reconcileBatch) {
-            this.reconcileBatch = reconcileBatch;
-        }
-
-        public long getRefundStateIntervalMs() {
-            return refundStateIntervalMs;
-        }
-
-        public void setRefundStateIntervalMs(long refundStateIntervalMs) {
-            this.refundStateIntervalMs = refundStateIntervalMs;
-        }
-
-        public int getRefundStateBatch() {
-            return refundStateBatch;
-        }
-
-        public void setRefundStateBatch(int refundStateBatch) {
-            this.refundStateBatch = refundStateBatch;
-        }
-
-        public int getRefundStateMaxAttempts() {
-            return refundStateMaxAttempts;
-        }
-
-        public void setRefundStateMaxAttempts(int refundStateMaxAttempts) {
-            this.refundStateMaxAttempts = refundStateMaxAttempts;
-        }
-
-        public long getRefundStateBackoffSeconds() {
-            return refundStateBackoffSeconds;
-        }
-
-        public void setRefundStateBackoffSeconds(long refundStateBackoffSeconds) {
-            this.refundStateBackoffSeconds = refundStateBackoffSeconds;
         }
     }
 

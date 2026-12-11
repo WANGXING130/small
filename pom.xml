@@ -28,6 +28,7 @@
         <module>mall-api-close</module>
         <module>mall-domain-trade</module>
         <module>mall-domain-seckill</module>
+        <module>mall-seckill-admin</module>
         <module>mall-domain-close</module>
         <module>mall-domain-payment</module>
         <module>mall-seckill-service</module>
@@ -100,6 +101,11 @@
             <dependency>
                 <groupId>com.mall</groupId>
                 <artifactId>mall-domain-seckill</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-seckill-admin</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

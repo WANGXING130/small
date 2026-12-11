@@ -1,5 +1,6 @@
 package com.mall.seckill.consumer;
 
+import com.mall.infra.properties.CloseProperties;
 import com.mall.seckill.core.properties.SeckillProperties;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
@@ -24,33 +25,36 @@ public class OrderCloseConsumerConfiguration {
     private static final Logger log = LoggerFactory.getLogger(OrderCloseConsumerConfiguration.class);
 
     @Bean(destroyMethod = "shutdown")
-    public DefaultMQPushConsumer normalOrderCloseConsumer(SeckillProperties properties,
+    public DefaultMQPushConsumer normalOrderCloseConsumer(SeckillProperties seckillProperties,
+                                                          CloseProperties closeProperties,
                                                           OrderCloseMessageListener listener)
             throws MQClientException {
-        return build(properties, listener, 1,
-                properties.getClose().getNormalConsumerGroup(),
-                properties.getClose().getNormalTopic());
+        return build(seckillProperties, closeProperties, listener, 1,
+                closeProperties.getNormalConsumerGroup(),
+                closeProperties.getNormalTopic());
     }
 
     @Bean(destroyMethod = "shutdown")
-    public DefaultMQPushConsumer seckillOrderCloseConsumer(SeckillProperties properties,
+    public DefaultMQPushConsumer seckillOrderCloseConsumer(SeckillProperties seckillProperties,
+                                                           CloseProperties closeProperties,
                                                            OrderCloseMessageListener listener)
             throws MQClientException {
-        return build(properties, listener, 2,
-                properties.getClose().getSeckillConsumerGroup(),
-                properties.getClose().getSeckillTopic());
+        return build(seckillProperties, closeProperties, listener, 2,
+                closeProperties.getSeckillConsumerGroup(),
+                closeProperties.getSeckillTopic());
     }
 
-    private DefaultMQPushConsumer build(SeckillProperties properties,
+    private DefaultMQPushConsumer build(SeckillProperties seckillProperties,
+                                        CloseProperties closeProperties,
                                         OrderCloseMessageListener listener,
                                         int bizType, String group, String topic)
             throws MQClientException {
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(group);
-        consumer.setNamesrvAddr(properties.getMq().getNamesrv());
+        consumer.setNamesrvAddr(seckillProperties.getMq().getNamesrv());
         consumer.subscribe(topic, "*");
         consumer.setConsumeThreadMin(4);
         consumer.setConsumeThreadMax(16);
-        consumer.setMaxReconsumeTimes(properties.getClose().getMaxReconsumeTimes());
+        consumer.setMaxReconsumeTimes(closeProperties.getMaxReconsumeTimes());
         consumer.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {
             for (MessageExt message : messages) {
                 String orderNo = new String(message.getBody(), StandardCharsets.UTF_8);

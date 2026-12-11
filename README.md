@@ -9,7 +9,7 @@
 ```
 seckill-mall
 ├── mall-common              统一响应、错误码、业务异常
-├── mall-infra               RedisIdWorker、Clock、共享配置（SeckillProperties）
+├── mall-infra               RedisIdWorker、Clock、共享配置（Order/Close/Payment/Job）
 ├── mall-api-auth            认证 DTO
 ├── mall-api-payment         支付 DTO、PayableOrderPort
 ├── mall-api-seckill         秒杀 DTO、枚举、SeckillOrderQueryPort
@@ -17,6 +17,7 @@ seckill-mall
 ├── mall-api-close           CloseResult、OrderCreatedEvent
 ├── mall-domain-trade        普通下单、库存划拨/回收、退款库存、普通关单
 ├── mall-domain-seckill        seckill 域：DCL 状态机、Lua、锁、仓储、消费者
+├── mall-seckill-admin       管理端活动创建、预热、库存回收
 ├── mall-domain-close        延迟关单、DLQ、关单消息发布
 ├── mall-domain-payment      支付、退款、对账
 ├── mall-seckill-service     REST 服务（下单、令牌、结果查询、管理端、本地演示）
@@ -26,6 +27,14 @@ seckill-mall
 ├── scripts                  冒烟、压测、演练脚本
 └── docs                     设计、DCL 说明、历史方案
 ```
+
+配置分组：`seckill.*`（mq/token/cancel/state/lock/pending/attempt）保留在 `SeckillProperties`；`seckill.order`、`seckill.close`、`seckill.payment`、`seckill.job` 拆到 `mall-infra` 的 `OrderProperties`、`CloseProperties`、`PaymentProperties`、`JobProperties`，由 `InfraPropertiesConfiguration` 统一注册。
+
+应用装配按需扫描，不再统一 `scanBasePackages = "com.mall"`：
+
+- `mall-seckill-service`：infra、trade、payment、close.mq、seckill.core、seckill.admin、seckill.service；
+- `mall-seckill-consumer`：infra、trade、seckill.core、close.service、close.repository、consumer（不加载 close.mq，避免无意义的生产者启动）；
+- `mall-job`：infra、job、trade、payment、seckill.core、seckill.admin。
 
 ## 2. 快速启动
 
@@ -113,7 +122,7 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-10，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏与跨域 port 提取后）：**238 个用例通过（222 个单测 + 16 个 Testcontainers）**，0 跳过。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
+本地验证（2026-12-11，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取与 admin/配置拆分后）：**238 个用例通过（222 个单测 + 16 个 Testcontainers）**，0 跳过。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
 另含 16 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。
 
@@ -121,12 +130,12 @@ CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dap
 
 ### 架构护栏
 
-`ArchitectureBoundaryTest`（ArchUnit）随 `mvn test` 执行，跨域 repository/entity 访问是硬规则：
+`ArchitectureBoundaryTest`（ArchUnit，位于 `mall-seckill-service`）随 `mvn test` 执行，跨域 repository/entity 访问是硬规则：
 
 - redis 基础设施不得依赖 seckill service；
 - 各域不得直接访问其他域的 repository/entity；
-- `@Transactional` 只能出现在 service/tx 层，`JdbcTemplate` 只能出现在 repository 层；
-- controller 只允许放在 web 层（当前在 core 模块内为空跑）。
+- `@Transactional` 只能出现在 service/tx/admin 层，`JdbcTemplate` 只能出现在 repository 层；
+- controller 只允许放在 `controller` 包。
 
 跨域访问已收敛到 service/port：
 

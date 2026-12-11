@@ -3,7 +3,7 @@ package com.mall.seckill.core.service;
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillRefundTask;
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.infra.properties.PaymentProperties;
 import com.mall.seckill.core.redis.RedisDistributedLock;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.redis.SeckillLuaExecutor;
@@ -44,7 +44,7 @@ public class SeckillRefundStateService {
     private final SeckillLuaExecutor luaExecutor;
     private final SeckillKeyBuilder keys;
     private final RedisDistributedLock lock;
-    private final SeckillProperties properties;
+    private final PaymentProperties properties;
     private final MeterRegistry meterRegistry;
     private final Executor executor;
     private final ExecutorService ownedExecutor;
@@ -55,7 +55,7 @@ public class SeckillRefundStateService {
                                      SeckillLuaExecutor luaExecutor,
                                      SeckillKeyBuilder keys,
                                      RedisDistributedLock lock,
-                                     SeckillProperties properties,
+                                     PaymentProperties properties,
                                      MeterRegistry meterRegistry) {
         this(taskRepository, orderRepository, luaExecutor, keys, lock, properties,
                 meterRegistry, defaultExecutor());
@@ -66,7 +66,7 @@ public class SeckillRefundStateService {
                               SeckillLuaExecutor luaExecutor,
                               SeckillKeyBuilder keys,
                               RedisDistributedLock lock,
-                              SeckillProperties properties,
+                              PaymentProperties properties,
                               MeterRegistry meterRegistry,
                               Executor executor) {
         this.taskRepository = taskRepository;
@@ -239,7 +239,7 @@ public class SeckillRefundStateService {
 
     private void retryOrFail(SeckillRefundTask task, String reason) {
         int attempts = task.attemptCount() + 1;
-        int max = Math.max(1, properties.getPayment().getRefundStateMaxAttempts());
+        int max = Math.max(1, properties.getRefundStateMaxAttempts());
         if (attempts >= max) {
             taskRepository.markFailed(task.refundNo(), reason);
             record("dead");
@@ -247,7 +247,7 @@ public class SeckillRefundStateService {
                     task.refundNo(), reason);
             return;
         }
-        long backoffSeconds = Math.max(1, properties.getPayment().getRefundStateBackoffSeconds())
+        long backoffSeconds = Math.max(1, properties.getRefundStateBackoffSeconds())
                 * attempts;
         taskRepository.incrementAttempt(task.refundNo(),
                 LocalDateTime.now().plusSeconds(backoffSeconds), reason);

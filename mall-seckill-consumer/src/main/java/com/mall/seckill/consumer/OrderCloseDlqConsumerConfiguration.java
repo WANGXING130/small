@@ -1,6 +1,7 @@
 package com.mall.seckill.consumer;
 
 import com.mall.close.repository.OrderCloseDeadRepository;
+import com.mall.infra.properties.CloseProperties;
 import com.mall.seckill.core.properties.SeckillProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -26,22 +27,23 @@ public class OrderCloseDlqConsumerConfiguration {
     private static final Logger log = LoggerFactory.getLogger(OrderCloseDlqConsumerConfiguration.class);
 
     @Bean(destroyMethod = "shutdown")
-    public DefaultMQPushConsumer orderCloseDlqConsumer(SeckillProperties properties,
+    public DefaultMQPushConsumer orderCloseDlqConsumer(SeckillProperties seckillProperties,
+                                                       CloseProperties closeProperties,
                                                        OrderCloseDeadRepository deadRepository,
                                                        MeterRegistry meterRegistry)
             throws MQClientException {
-        String group = properties.getClose().getDlqConsumerGroup();
+        String group = closeProperties.getDlqConsumerGroup();
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(group);
-        consumer.setNamesrvAddr(properties.getMq().getNamesrv());
-        consumer.subscribe("%DLQ%" + properties.getClose().getNormalConsumerGroup(), "*");
-        consumer.subscribe("%DLQ%" + properties.getClose().getSeckillConsumerGroup(), "*");
+        consumer.setNamesrvAddr(seckillProperties.getMq().getNamesrv());
+        consumer.subscribe("%DLQ%" + closeProperties.getNormalConsumerGroup(), "*");
+        consumer.subscribe("%DLQ%" + closeProperties.getSeckillConsumerGroup(), "*");
         consumer.setConsumeThreadMin(1);
         consumer.setConsumeThreadMax(4);
         consumer.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {
             for (MessageExt message : messages) {
                 String topic = message.getTopic();
                 String orderNo = new String(message.getBody(), StandardCharsets.UTF_8);
-                int bizType = resolveBizType(topic, properties);
+                int bizType = resolveBizType(topic, closeProperties);
                 deadRepository.insertIgnore(message.getMsgId(), topic, bizType, orderNo,
                         orderNo, "DLQ");
                 meterRegistry.counter("order_close_dlq_total",
@@ -59,8 +61,8 @@ public class OrderCloseDlqConsumerConfiguration {
     /**
      * DLQ topic 由消费组名生成，秒杀组名是小写；必须精确比较，避免误判为普通订单。
      */
-    static int resolveBizType(String topic, SeckillProperties properties) {
-        String seckillDlqTopic = "%DLQ%" + properties.getClose().getSeckillConsumerGroup();
+    static int resolveBizType(String topic, CloseProperties closeProperties) {
+        String seckillDlqTopic = "%DLQ%" + closeProperties.getSeckillConsumerGroup();
         return seckillDlqTopic.equals(topic) ? 2 : 1;
     }
 }

@@ -1,5 +1,8 @@
 package com.mall.job;
 
+import com.mall.infra.properties.CloseProperties;
+import com.mall.infra.properties.JobProperties;
+import com.mall.infra.properties.PaymentProperties;
 import com.mall.payment.entity.PaymentReconcileResult;
 import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.entity.TradeReconcileResult;
@@ -8,7 +11,7 @@ import com.mall.seckill.core.service.SeckillAttemptCleanupService;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.SeckillRefundStateService;
-import com.mall.seckill.core.service.SeckillStockRecycleService;
+import com.mall.seckill.admin.SeckillStockRecycleService;
 import com.mall.seckill.core.service.TradeReconcileService;
 import com.mall.trade.service.NormalOrderTimeoutService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -42,7 +45,10 @@ class JobTasksTest {
     @Mock
     private TradeReconcileService tradeReconcileService;
 
-    private final SeckillProperties properties = new SeckillProperties();
+    private final SeckillProperties seckillProperties = new SeckillProperties();
+    private final PaymentProperties paymentProperties = new PaymentProperties();
+    private final JobProperties jobProperties = new JobProperties();
+    private final CloseProperties closeProperties = new CloseProperties();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private JobTasks tasks;
 
@@ -50,13 +56,14 @@ class JobTasksTest {
     void setUp() {
         tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
                 pendingRecoveryService, paymentReconcileService, seckillRefundStateService,
-                attemptCleanupService, tradeReconcileService, properties, registry);
+                attemptCleanupService, tradeReconcileService, seckillProperties,
+                paymentProperties, jobProperties, closeProperties, registry);
     }
 
     @Test
     void shouldRecordSuccessAndEventMetrics() {
-        when(cancelService.cancelExpired(properties.getJob().getCloseBatch(),
-                    properties.getClose().getFallbackGraceSeconds())).thenReturn(3);
+        when(cancelService.cancelExpired(jobProperties.getCloseBatch(),
+                    closeProperties.getFallbackGraceSeconds())).thenReturn(3);
 
         int count = tasks.closeSeckillOrders();
 
@@ -71,8 +78,8 @@ class JobTasksTest {
 
     @Test
     void shouldRecordErrorWhenTaskFails() {
-        when(cancelService.cancelExpired(properties.getJob().getCloseBatch(),
-                    properties.getClose().getFallbackGraceSeconds()))
+        when(cancelService.cancelExpired(jobProperties.getCloseBatch(),
+                    closeProperties.getFallbackGraceSeconds()))
                 .thenThrow(new IllegalStateException("boom"));
 
         assertThatThrownBy(tasks::closeSeckillOrders).isInstanceOf(IllegalStateException.class);
@@ -85,7 +92,7 @@ class JobTasksTest {
     @Test
     void shouldProcessSeckillRefundStates() {
         when(seckillRefundStateService.processPending(
-                properties.getPayment().getRefundStateBatch())).thenReturn(2);
+                paymentProperties.getRefundStateBatch())).thenReturn(2);
 
         int count = tasks.processSeckillRefundStates();
 
@@ -98,7 +105,7 @@ class JobTasksTest {
     @Test
     void shouldRetryDeadSeckillRefundStates() {
         when(seckillRefundStateService.retryDead(
-                properties.getPayment().getRefundStateBatch())).thenReturn(1);
+                paymentProperties.getRefundStateBatch())).thenReturn(1);
 
         int count = tasks.retryDeadSeckillRefundStates();
 
@@ -122,9 +129,9 @@ class JobTasksTest {
 
     @Test
     void shouldRecordReconcileMetrics() {
-        when(paymentReconcileService.reconcile(properties.getPayment().getReconcileBatch()))
+        when(paymentReconcileService.reconcile(paymentProperties.getReconcileBatch()))
                 .thenReturn(new PaymentReconcileResult(2, 1, 1));
-        when(tradeReconcileService.reconcile(properties.getJob().getTradeReconcileBatch()))
+        when(tradeReconcileService.reconcile(jobProperties.getTradeReconcileBatch()))
                 .thenReturn(new TradeReconcileResult(5, 2));
 
         assertThat(tasks.reconcilePayments().anomalies()).isEqualTo(2);

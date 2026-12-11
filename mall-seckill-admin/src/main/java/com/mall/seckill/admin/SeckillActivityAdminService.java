@@ -1,10 +1,11 @@
-package com.mall.seckill.core.service;
+package com.mall.seckill.admin;
 
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.dto.ActivityCreateRequest;
 import com.mall.seckill.api.dto.SkuItem;
 import com.mall.seckill.core.entity.SeckillActivity;
+import com.mall.infra.properties.OrderProperties;
 import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
@@ -30,7 +31,8 @@ public class SeckillActivityAdminService {
     private final SeckillActivityRepository activityRepository;
     private final SeckillSkuRepository skuRepository;
     private final SeckillStockRepository stockRepository;
-    private final SeckillProperties properties;
+    private final OrderProperties orderProperties;
+    private final SeckillProperties seckillProperties;
     private final InventoryStockService inventoryStockService;
     private final ProductSkuService productSkuService;
     private final SeckillStockRecycleService stockRecycleService;
@@ -38,14 +40,16 @@ public class SeckillActivityAdminService {
     public SeckillActivityAdminService(SeckillActivityRepository activityRepository,
                                        SeckillSkuRepository skuRepository,
                                        SeckillStockRepository stockRepository,
-                                       SeckillProperties properties,
+                                       OrderProperties orderProperties,
+                                       SeckillProperties seckillProperties,
                                        InventoryStockService inventoryStockService,
                                        ProductSkuService productSkuService,
                                        SeckillStockRecycleService stockRecycleService) {
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
         this.stockRepository = stockRepository;
-        this.properties = properties;
+        this.orderProperties = orderProperties;
+        this.seckillProperties = seckillProperties;
         this.inventoryStockService = inventoryStockService;
         this.productSkuService = productSkuService;
         this.stockRecycleService = stockRecycleService;
@@ -88,8 +92,8 @@ public class SeckillActivityAdminService {
                     requestId,
                     request.startTime(),
                     request.endTime(),
-                    properties.getOrder().getPayTimeoutSeconds(),
-                    properties.getCancel().isReleaseQuota());
+                    orderProperties.getPayTimeoutSeconds(),
+                    seckillProperties.getCancel().isReleaseQuota());
         } catch (DuplicateKeyException e) {
             return activityRepository.findIdByRequestId(requestId)
                     .orElseThrow(() -> new BizException(ErrorCode.SYSTEM_BUSY, "活动创建冲突，请重试"));

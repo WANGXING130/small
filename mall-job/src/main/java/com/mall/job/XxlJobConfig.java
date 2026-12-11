@@ -1,6 +1,6 @@
 package com.mall.job;
 
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.infra.properties.JobProperties;
 import com.xxl.job.core.executor.impl.XxlJobSpringExecutor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -14,8 +14,8 @@ import org.springframework.context.annotation.Configuration;
 public class XxlJobConfig {
 
     @Bean
-    public XxlJobSpringExecutor xxlJobExecutor(SeckillProperties properties) {
-        SeckillProperties.Job.Xxl xxl = properties.getJob().getXxl();
+    public XxlJobSpringExecutor xxlJobExecutor(JobProperties jobProperties) {
+        JobProperties.Xxl xxl = jobProperties.getXxl();
         XxlJobSpringExecutor executor = new XxlJobSpringExecutor();
         executor.setAdminAddresses(xxl.getAdminAddresses());
         executor.setAccessToken(xxl.getAccessToken());

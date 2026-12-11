@@ -3,7 +3,7 @@ package com.mall.trade.service;
 import com.mall.close.event.OrderCreatedEvent;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.infra.properties.OrderProperties;
 import com.mall.trade.api.dto.CreateNormalOrderRequest;
 import com.mall.trade.api.dto.NormalOrderItemRequest;
 import com.mall.trade.api.dto.NormalOrderResponse;
@@ -59,7 +59,7 @@ class NormalOrderServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
-    private final SeckillProperties properties = new SeckillProperties();
+    private final OrderProperties properties = new OrderProperties();
     private final CreateNormalOrderRequest request = new CreateNormalOrderRequest(
             "req-1", List.of(new NormalOrderItemRequest(SKU_ID, 2)));
 

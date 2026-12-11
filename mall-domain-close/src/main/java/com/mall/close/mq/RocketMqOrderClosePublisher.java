@@ -1,6 +1,7 @@
 package com.mall.close.mq;
 
 import com.mall.close.event.OrderCreatedEvent;
+import com.mall.infra.properties.CloseProperties;
 import com.mall.seckill.core.properties.SeckillProperties;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
 import org.apache.rocketmq.client.producer.SendResult;
@@ -29,12 +30,15 @@ public class RocketMqOrderClosePublisher
     private static final String TAG = "CLOSE";
     private static final long START_RETRY_MILLIS = 30_000L;
 
-    private final SeckillProperties properties;
+    private final SeckillProperties seckillProperties;
+    private final CloseProperties closeProperties;
     private volatile DefaultMQProducer producer;
     private volatile long nextStartAttemptAt;
 
-    public RocketMqOrderClosePublisher(SeckillProperties properties) {
-        this.properties = properties;
+    public RocketMqOrderClosePublisher(SeckillProperties seckillProperties,
+                                       CloseProperties closeProperties) {
+        this.seckillProperties = seckillProperties;
+        this.closeProperties = closeProperties;
     }
 
     @Override
@@ -42,7 +46,7 @@ public class RocketMqOrderClosePublisher
         try {
             producer();
             log.info("order close producer started. group={}",
-                    properties.getClose().getProducerGroup());
+                    closeProperties.getProducerGroup());
         } catch (RuntimeException e) {
             // MQ 不可用时不阻塞应用启动；后续发送会按间隔重试，消息由兜底 Job 补
             log.error("order close producer start failed, will retry on publish", e);
@@ -68,8 +72,8 @@ public class RocketMqOrderClosePublisher
             nextStartAttemptAt = now + START_RETRY_MILLIS;
 
             DefaultMQProducer created = new DefaultMQProducer(
-                    properties.getClose().getProducerGroup());
-            created.setNamesrvAddr(properties.getMq().getNamesrv());
+                    closeProperties.getProducerGroup());
+            created.setNamesrvAddr(seckillProperties.getMq().getNamesrv());
             created.setSendMsgTimeout(3000);
             created.setRetryTimesWhenSendFailed(1);
             try {
@@ -93,8 +97,8 @@ public class RocketMqOrderClosePublisher
     public void publish(int bizType, String orderNo, long delaySeconds) {
         DefaultMQProducer p = producer();
         String topic = bizType == OrderCreatedEvent.BIZ_SECKILL
-                ? properties.getClose().getSeckillTopic()
-                : properties.getClose().getNormalTopic();
+                ? closeProperties.getSeckillTopic()
+                : closeProperties.getNormalTopic();
         try {
             Message message = new Message(topic, TAG, orderNo,
                     orderNo.getBytes(StandardCharsets.UTF_8));

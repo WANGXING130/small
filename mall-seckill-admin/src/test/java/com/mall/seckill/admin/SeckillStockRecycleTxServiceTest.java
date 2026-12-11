@@ -1,4 +1,4 @@
-package com.mall.seckill.core.service;
+package com.mall.seckill.admin;
 
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;

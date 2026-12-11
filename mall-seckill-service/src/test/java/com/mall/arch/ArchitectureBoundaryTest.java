@@ -84,7 +84,7 @@ class ArchitectureBoundaryTest {
     static final ArchRule transactionalMethodsOnlyInServiceLayer =
             methods().that().areAnnotatedWith(Transactional.class)
                     .should().beDeclaredInClassesThat()
-                    .resideInAnyPackage("..service..", "..tx..");
+                    .resideInAnyPackage("..service..", "..tx..", "..admin..");
 
     /**
      * JdbcTemplate 只允许出现在 repository 层，避免 SQL 从 service 漏下去。

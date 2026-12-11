@@ -7,8 +7,8 @@ import com.mall.seckill.core.entity.SeckillSku;
 import com.mall.seckill.core.entity.SeckillStock;
 import com.mall.seckill.core.exception.PermanentMessageException;
 import com.mall.seckill.core.exception.StockInconsistentException;
+import com.mall.infra.properties.OrderProperties;
 import com.mall.seckill.core.mq.SeckillOrderMessage;
-import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillOrderRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
@@ -33,7 +33,7 @@ public class SeckillOrderTxService {
     private final SeckillStockRepository stockRepository;
     private final SeckillOrderRepository orderRepository;
     private final StockFlowRepository flowRepository;
-    private final SeckillProperties properties;
+    private final OrderProperties orderProperties;
     private final SeckillAttemptClaimService attemptClaimService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -42,7 +42,7 @@ public class SeckillOrderTxService {
                                  SeckillStockRepository stockRepository,
                                  SeckillOrderRepository orderRepository,
                                  StockFlowRepository flowRepository,
-                                 SeckillProperties properties,
+                                 OrderProperties orderProperties,
                                  SeckillAttemptClaimService attemptClaimService,
                                  ApplicationEventPublisher eventPublisher) {
         this.activityRepository = activityRepository;
@@ -50,7 +50,7 @@ public class SeckillOrderTxService {
         this.stockRepository = stockRepository;
         this.orderRepository = orderRepository;
         this.flowRepository = flowRepository;
-        this.properties = properties;
+        this.orderProperties = orderProperties;
         this.attemptClaimService = attemptClaimService;
         this.eventPublisher = eventPublisher;
     }
@@ -91,7 +91,7 @@ public class SeckillOrderTxService {
         BigDecimal payAmount = sku.seckillPrice().multiply(BigDecimal.valueOf(quantity));
         int payTimeout = activity.payTimeoutSeconds() > 0
                 ? activity.payTimeoutSeconds()
-                : properties.getOrder().getPayTimeoutSeconds();
+                : orderProperties.getPayTimeoutSeconds();
         LocalDateTime expireTime = LocalDateTime.now().plusSeconds(payTimeout);
 
         orderRepository.insert(orderNo, message.attempt(), message.activityId(), message.skuId(),

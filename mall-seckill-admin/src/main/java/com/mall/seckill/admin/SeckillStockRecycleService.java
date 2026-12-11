@@ -1,7 +1,8 @@
-package com.mall.seckill.core.service;
+package com.mall.seckill.admin;
 
 import com.mall.seckill.core.entity.SeckillSku;
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.infra.properties.JobProperties;
+import com.mall.infra.properties.OrderProperties;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
@@ -27,20 +28,23 @@ public class SeckillStockRecycleService {
     private final SeckillStockRecycleTxService recycleTxService;
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
-    private final SeckillProperties properties;
+    private final JobProperties jobProperties;
+    private final OrderProperties orderProperties;
 
     public SeckillStockRecycleService(SeckillActivityRepository activityRepository,
                                       SeckillSkuRepository skuRepository,
                                       SeckillStockRecycleTxService recycleTxService,
                                       StringRedisTemplate redis,
                                       SeckillKeyBuilder keys,
-                                      SeckillProperties properties) {
+                                      JobProperties jobProperties,
+                                      OrderProperties orderProperties) {
         this.activityRepository = activityRepository;
         this.skuRepository = skuRepository;
         this.recycleTxService = recycleTxService;
         this.redis = redis;
         this.keys = keys;
-        this.properties = properties;
+        this.jobProperties = jobProperties;
+        this.orderProperties = orderProperties;
     }
 
     /**
@@ -48,8 +52,8 @@ public class SeckillStockRecycleService {
      */
     @PostConstruct
     void checkRecycleWindow() {
-        long grace = properties.getJob().getRecycleGraceSeconds();
-        int payTimeout = properties.getOrder().getPayTimeoutSeconds();
+        long grace = jobProperties.getRecycleGraceSeconds();
+        int payTimeout = orderProperties.getPayTimeoutSeconds();
         if (grace <= payTimeout) {
             log.warn("seckill.job.recycle-grace-seconds ({}) <= seckill.order.pay-timeout-seconds ({}); "
                     + "recycle relies on the unpaid-order guard, please review config", grace, payTimeout);
@@ -58,9 +62,9 @@ public class SeckillStockRecycleService {
 
     public int recycleEnded() {
         LocalDateTime cutoff = LocalDateTime.now()
-                .minusSeconds(properties.getJob().getRecycleGraceSeconds());
+                .minusSeconds(jobProperties.getRecycleGraceSeconds());
         List<Long> activityIds = activityRepository.findRecyclable(
-                cutoff, properties.getJob().getRecycleBatch());
+                cutoff, jobProperties.getRecycleBatch());
         int recycled = 0;
         for (Long activityId : activityIds) {
             try {

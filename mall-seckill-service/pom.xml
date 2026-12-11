@@ -45,6 +45,10 @@
         </dependency>
         <dependency>
             <groupId>com.mall</groupId>
+            <artifactId>mall-seckill-admin</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mall</groupId>
             <artifactId>mall-domain-close</artifactId>
         </dependency>
         <dependency>

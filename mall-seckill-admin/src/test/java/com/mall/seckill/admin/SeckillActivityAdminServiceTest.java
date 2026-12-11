@@ -1,7 +1,8 @@
-package com.mall.seckill.core.service;
+package com.mall.seckill.admin;
 
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
+import com.mall.infra.properties.OrderProperties;
 import com.mall.seckill.api.dto.ActivityCreateRequest;
 import com.mall.seckill.api.dto.SkuItem;
 import com.mall.seckill.core.entity.SeckillActivity;
@@ -56,13 +57,15 @@ class SeckillActivityAdminServiceTest {
     @Mock
     private SeckillStockRecycleService stockRecycleService;
 
+    private final OrderProperties orderProperties = new OrderProperties();
     private final SeckillProperties properties = new SeckillProperties();
     private SeckillActivityAdminService service;
 
     @BeforeEach
     void setUp() {
         service = new SeckillActivityAdminService(activityRepository, skuRepository, stockRepository,
-                properties, inventoryStockService, productSkuService, stockRecycleService);
+                orderProperties, properties, inventoryStockService, productSkuService,
+                stockRecycleService);
     }
 
     @Test

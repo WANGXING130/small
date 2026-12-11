@@ -1,5 +1,8 @@
 package com.mall.job;
 
+import com.mall.infra.properties.CloseProperties;
+import com.mall.infra.properties.JobProperties;
+import com.mall.infra.properties.PaymentProperties;
 import com.mall.payment.entity.PaymentReconcileResult;
 import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.entity.TradeReconcileResult;
@@ -8,7 +11,7 @@ import com.mall.seckill.core.service.SeckillAttemptCleanupService;
 import com.mall.seckill.core.service.SeckillCancelService;
 import com.mall.seckill.core.service.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.SeckillRefundStateService;
-import com.mall.seckill.core.service.SeckillStockRecycleService;
+import com.mall.seckill.admin.SeckillStockRecycleService;
 import com.mall.seckill.core.service.TradeReconcileService;
 import com.mall.trade.service.NormalOrderTimeoutService;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -32,7 +35,10 @@ public class JobTasks {
     private final SeckillRefundStateService seckillRefundStateService;
     private final SeckillAttemptCleanupService attemptCleanupService;
     private final TradeReconcileService tradeReconcileService;
-    private final SeckillProperties properties;
+    private final SeckillProperties seckillProperties;
+    private final PaymentProperties paymentProperties;
+    private final JobProperties jobProperties;
+    private final CloseProperties closeProperties;
     private final MeterRegistry meterRegistry;
 
     public JobTasks(SeckillCancelService cancelService,
@@ -43,7 +49,10 @@ public class JobTasks {
                     SeckillRefundStateService seckillRefundStateService,
                     SeckillAttemptCleanupService attemptCleanupService,
                     TradeReconcileService tradeReconcileService,
-                    SeckillProperties properties,
+                    SeckillProperties seckillProperties,
+                    PaymentProperties paymentProperties,
+                    JobProperties jobProperties,
+                    CloseProperties closeProperties,
                     MeterRegistry meterRegistry) {
         this.cancelService = cancelService;
         this.normalOrderTimeoutService = normalOrderTimeoutService;
@@ -53,13 +62,16 @@ public class JobTasks {
         this.seckillRefundStateService = seckillRefundStateService;
         this.attemptCleanupService = attemptCleanupService;
         this.tradeReconcileService = tradeReconcileService;
-        this.properties = properties;
+        this.seckillProperties = seckillProperties;
+        this.paymentProperties = paymentProperties;
+        this.jobProperties = jobProperties;
+        this.closeProperties = closeProperties;
         this.meterRegistry = meterRegistry;
     }
 
     public int recoverPending() {
         return run("pending-recovery", () -> {
-            int count = pendingRecoveryService.recover(properties.getPending().getBatch());
+            int count = pendingRecoveryService.recover(seckillProperties.getPending().getBatch());
             count("pending_recovered", count);
             return count;
         });
@@ -68,9 +80,9 @@ public class JobTasks {
     public PaymentReconcileResult reconcilePayments() {
         return run("payment-reconcile", () -> {
             PaymentReconcileResult result = paymentReconcileService.reconcile(
-                    properties.getPayment().getReconcileBatch());
+                    paymentProperties.getReconcileBatch());
             int staleClosed = paymentReconcileService.closeStalePending(
-                    properties.getPayment().getReconcileBatch());
+                    paymentProperties.getReconcileBatch());
             count("payment_anomaly", result.anomalies());
             count("payment_fixed", result.fixed());
             count("payment_needs_refund", result.needsRefund());
@@ -90,7 +102,7 @@ public class JobTasks {
     public int processSeckillRefundStates() {
         return run("seckill-refund-state", () -> {
             int count = seckillRefundStateService.processPending(
-                    properties.getPayment().getRefundStateBatch());
+                    paymentProperties.getRefundStateBatch());
             count("seckill_refund_state_success", count);
             return count;
         });
@@ -99,7 +111,7 @@ public class JobTasks {
     public int retryDeadSeckillRefundStates() {
         return run("seckill-refund-state-dead-retry", () -> {
             int count = seckillRefundStateService.retryDead(
-                    properties.getPayment().getRefundStateBatch());
+                    paymentProperties.getRefundStateBatch());
             count("seckill_refund_state_dead_retry_success", count);
             return count;
         });
@@ -108,7 +120,7 @@ public class JobTasks {
     public TradeReconcileResult reconcileTrade() {
         return run("trade-reconcile", () -> {
             TradeReconcileResult result = tradeReconcileService.reconcile(
-                    properties.getJob().getTradeReconcileBatch());
+                    jobProperties.getTradeReconcileBatch());
             count("trade_anomaly", result.anomalies());
             return result;
         });
@@ -116,8 +128,8 @@ public class JobTasks {
 
     public int closeSeckillOrders() {
         return run("seckill-close", () -> {
-            int count = cancelService.cancelExpired(properties.getJob().getCloseBatch(),
-                    properties.getClose().getFallbackGraceSeconds());
+            int count = cancelService.cancelExpired(jobProperties.getCloseBatch(),
+                    closeProperties.getFallbackGraceSeconds());
             count("seckill_closed", count);
             return count;
         });
@@ -126,8 +138,8 @@ public class JobTasks {
     public int closeNormalOrders() {
         return run("normal-close", () -> {
             int count = normalOrderTimeoutService.cancelExpired(
-                    properties.getJob().getNormalCloseBatch(),
-                    properties.getClose().getFallbackGraceSeconds());
+                    jobProperties.getNormalCloseBatch(),
+                    closeProperties.getFallbackGraceSeconds());
             count("normal_closed", count);
             return count;
         });

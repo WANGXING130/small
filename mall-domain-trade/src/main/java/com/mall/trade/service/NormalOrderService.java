@@ -4,7 +4,7 @@ import com.mall.close.event.OrderCreatedEvent;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.enums.OrderStatus;
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.infra.properties.OrderProperties;
 import com.mall.trade.api.dto.CreateNormalOrderRequest;
 import com.mall.trade.api.dto.NormalOrderItemRequest;
 import com.mall.trade.api.dto.NormalOrderItemResponse;
@@ -42,7 +42,7 @@ public class NormalOrderService {
     private final InventoryStockService inventoryStockService;
     private final NormalOrderRepository orderRepository;
     private final TradeOrderNoGenerator orderNoGenerator;
-    private final SeckillProperties properties;
+    private final OrderProperties orderProperties;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionOperations transactionOperations;
 
@@ -50,14 +50,14 @@ public class NormalOrderService {
                               InventoryStockService inventoryStockService,
                               NormalOrderRepository orderRepository,
                               TradeOrderNoGenerator orderNoGenerator,
-                              SeckillProperties properties,
+                              OrderProperties orderProperties,
                               ApplicationEventPublisher eventPublisher,
                               TransactionOperations transactionOperations) {
         this.productSkuRepository = productSkuRepository;
         this.inventoryStockService = inventoryStockService;
         this.orderRepository = orderRepository;
         this.orderNoGenerator = orderNoGenerator;
-        this.properties = properties;
+        this.orderProperties = orderProperties;
         this.eventPublisher = eventPublisher;
         this.transactionOperations = transactionOperations;
     }
@@ -97,7 +97,7 @@ public class NormalOrderService {
         }
 
         LocalDateTime expireTime = LocalDateTime.now()
-                .plusSeconds(properties.getOrder().getPayTimeoutSeconds());
+                .plusSeconds(orderProperties.getPayTimeoutSeconds());
         try {
             orderRepository.insert(orderNo, clientRequestId, userId, 1, total, total,
                     OrderStatus.PENDING_PAYMENT.getCode(), expireTime);

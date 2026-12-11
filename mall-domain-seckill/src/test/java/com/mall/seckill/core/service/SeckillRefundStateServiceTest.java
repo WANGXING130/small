@@ -3,7 +3,7 @@ package com.mall.seckill.core.service;
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillRefundTask;
-import com.mall.seckill.core.properties.SeckillProperties;
+import com.mall.infra.properties.PaymentProperties;
 import com.mall.seckill.core.redis.RedisDistributedLock;
 import com.mall.seckill.core.redis.SeckillKeyBuilder;
 import com.mall.seckill.core.redis.SeckillLuaExecutor;
@@ -52,7 +52,7 @@ class SeckillRefundStateServiceTest {
     private RedisDistributedLock lock;
 
     private final SeckillKeyBuilder keys = new SeckillKeyBuilder();
-    private final SeckillProperties properties = new SeckillProperties();
+    private final PaymentProperties properties = new PaymentProperties();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private SeckillRefundStateService service;
 
@@ -78,8 +78,8 @@ class SeckillRefundStateServiceTest {
 
     @Test
     void shouldRetryWhenStateCannotBeApplied() {
-        properties.getPayment().setRefundStateMaxAttempts(5);
-        properties.getPayment().setRefundStateBackoffSeconds(30);
+        properties.setRefundStateMaxAttempts(5);
+        properties.setRefundStateBackoffSeconds(30);
         when(taskRepository.findByRefundNo(REFUND_NO)).thenReturn(Optional.of(task(0, 0)));
         when(orderRepository.findByOrderNo(ORDER_NO)).thenReturn(Optional.of(order(OrderStatus.REFUNDED)));
         when(lock.tryLock(anyString(), anyString())).thenReturn(true);
@@ -96,7 +96,7 @@ class SeckillRefundStateServiceTest {
 
     @Test
     void shouldMarkDeadWhenMaxAttemptsReached() {
-        properties.getPayment().setRefundStateMaxAttempts(1);
+        properties.setRefundStateMaxAttempts(1);
         when(taskRepository.findByRefundNo(REFUND_NO)).thenReturn(Optional.of(task(0, 0)));
         when(orderRepository.findByOrderNo(ORDER_NO)).thenReturn(Optional.of(order(OrderStatus.REFUNDED)));
         when(lock.tryLock(anyString(), anyString())).thenReturn(false);
