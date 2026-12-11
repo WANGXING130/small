@@ -20,8 +20,16 @@
 
     <modules>
         <module>mall-common</module>
-        <module>mall-seckill-api</module>
-        <module>mall-seckill-core</module>
+        <module>mall-infra</module>
+        <module>mall-api-auth</module>
+        <module>mall-api-payment</module>
+        <module>mall-api-seckill</module>
+        <module>mall-api-trade</module>
+        <module>mall-api-close</module>
+        <module>mall-domain-trade</module>
+        <module>mall-domain-seckill</module>
+        <module>mall-domain-close</module>
+        <module>mall-domain-payment</module>
         <module>mall-seckill-service</module>
         <module>mall-seckill-consumer</module>
         <module>mall-job</module>
@@ -46,12 +54,52 @@
             </dependency>
             <dependency>
                 <groupId>com.mall</groupId>
-                <artifactId>mall-seckill-api</artifactId>
+                <artifactId>mall-infra</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.mall</groupId>
-                <artifactId>mall-seckill-core</artifactId>
+                <artifactId>mall-api-auth</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-api-payment</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-api-seckill</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-api-trade</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-api-close</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-domain-trade</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-domain-close</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-domain-payment</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-domain-seckill</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

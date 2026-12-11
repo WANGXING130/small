@@ -1,12 +1,12 @@
 package com.mall.seckill.service.auth;
 
+import com.mall.seckill.service.auth.repository.AppUserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -22,11 +22,12 @@ public class LocalDemoUserInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(LocalDemoUserInitializer.class);
 
-    private final JdbcTemplate jdbc;
+    private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public LocalDemoUserInitializer(JdbcTemplate jdbc, PasswordEncoder passwordEncoder) {
-        this.jdbc = jdbc;
+    public LocalDemoUserInitializer(AppUserRepository userRepository,
+                                    PasswordEncoder passwordEncoder) {
+        this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -40,15 +41,11 @@ public class LocalDemoUserInitializer implements ApplicationRunner {
      * 用户名已存在时不覆盖，避免每次启动重置本地用户改过的密码。
      */
     private void ensureUser(long id, String username, String rawPassword, String role) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM app_user WHERE username = ?", Integer.class, username);
-        if (count != null && count > 0) {
+        if (userRepository.countByUsername(username) > 0) {
             return;
         }
         try {
-            jdbc.update("INSERT INTO app_user(id, username, password_hash, role, status) "
-                            + "VALUES (?, ?, ?, ?, 1)",
-                    id, username, passwordEncoder.encode(rawPassword), role);
+            userRepository.insert(id, username, passwordEncoder.encode(rawPassword), role);
             log.warn("local demo user created. username={}, role={}", username, role);
         } catch (DuplicateKeyException e) {
             // 本地库 id 被其他用户占用时不要覆盖，提示手工处理即可

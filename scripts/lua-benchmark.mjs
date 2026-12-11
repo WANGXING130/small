@@ -39,7 +39,7 @@ const stateKey = `bench:state:{${activityId}:${skuId}}`;
 const pendingKey = `bench:pending:{${activityId}:${skuId}}`;
 
 const lua = readFileSync(
-  resolve(__dirname, '..', 'mall-seckill-core', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
+  resolve(__dirname, '..', 'mall-domain-seckill', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
   'utf8');
 
 function createSingleClient() {

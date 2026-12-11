@@ -28,7 +28,7 @@ jobs:
         run: mvn -B -ntp -Dapi.version=1.44 clean test
       - name: Ensure Testcontainers tests were not skipped
         run: |
-          if grep -R "Skipped: [1-9]" mall-seckill-core/target/surefire-reports/*.txt; then
+          if grep -R "Skipped: [1-9]" mall-domain-seckill/target/surefire-reports/*.txt; then
             echo "Testcontainers were skipped; Docker/Testcontainers environment is broken"
             exit 1
           fi

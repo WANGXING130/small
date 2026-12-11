@@ -1,7 +1,7 @@
 package com.mall.seckill.consumer;
 
 import com.mall.close.mq.OrderCloseMessagePublisher;
-import com.mall.close.service.CloseResult;
+import com.mall.close.api.CloseResult;
 import com.mall.close.service.OrderCloseService;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;

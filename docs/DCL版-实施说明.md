@@ -237,10 +237,26 @@ seckill:
 
 ## 10. 本地验证（2026-12-10）
 
-- `mvn test`：**202 个单元测试通过，16 个 Testcontainers 通过**，0 跳过；新增 Redis Lua 集成测试覆盖 state TTL 只延长、旧 attempt 预占回补、supersede；RedisIdWorker 覆盖秒级位布局、并发唯一性、跨日序列、计数器 TTL 与溢出保护；关单读路径覆盖 Redis 终态与 DB 不一致时按 orderNo 查 DB 兜底并修复 Redis，FAILED 不查 DB；
+- `mvn test`：**222 个单元测试通过，16 个 Testcontainers 通过**，0 跳过；新增 Redis Lua 集成测试覆盖 state TTL 只延长、旧 attempt 预占回补、supersede；RedisIdWorker 覆盖秒级位布局、并发唯一性、跨日序列、计数器 TTL 与溢出保护；关单读路径覆盖 Redis 终态与 DB 不一致时按 orderNo 查 DB 兜底并修复 Redis，FAILED 不查 DB；新增 ArchUnit 架构护栏与跨域 port 提取；
 - 真实 Redis 上验证修复 Lua 五个分支：缺失态回补、重复执行不重复回补、state 已存在跳过、补写 `SUCCESS`、stock key 缺失返回 2 不重建；
 - **消息丢失恢复演练（简化前基线）**：停 broker → 下单返回 PENDING（DB 0 单、stock−1、pending 成员在）→ 启动 broker → Job 按 DB 事实收敛；简化后不再重投，预期为到期 claim FAILED、回补库存，用户可重试；终态后 pending 清空、processed Set 命中；
 - 回归：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）通过；普通下单/超时关单/库存回收未改动。
+
+### 10.1 架构护栏
+
+`ArchitectureBoundaryTest`（ArchUnit）随 `mall-seckill-service` 测试执行，跨域 repository/entity 访问是硬规则：
+
+- `seckill.core.redis` 不得依赖 `seckill.core.service`；
+- 各域不得直接访问其他域的 repository/entity；
+- `@Transactional` 方法只能在 service/tx 层，`JdbcTemplate` 只能在 repository 层，controller 只能在 web 层。
+
+跨域访问已收敛到 service/port：
+
+- `ProductSkuService`（trade）替代商品 SKU repository；
+- `PayableOrderPort`（`payment.api`）由普通/秒杀订单适配器实现，`PaymentOrderGateway` 不再直连 repository；
+- `SeckillOrderQueryPort`（`seckill.api`）供 `RefundStockService` 读取 sku/quantity；
+- `InventoryAllocationPort`（`trade.api`）负责库存回收回补普通库存；
+- `NormalOrderCloseService` 归入 trade，`CloseResult` 移到 `close.api`。
 
 ---
 

@@ -4,6 +4,7 @@ import com.mall.auth.api.dto.LoginRequest;
 import com.mall.auth.api.dto.LoginResponse;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
+import com.mall.seckill.service.auth.repository.AppUserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 

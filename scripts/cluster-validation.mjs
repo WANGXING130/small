@@ -21,7 +21,7 @@ const seeds = '127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003,127.0.0.1:7004,127.0
   });
 
 const lua = readFileSync(
-  resolve(__dirname, '..', 'mall-seckill-core', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
+  resolve(__dirname, '..', 'mall-domain-seckill', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
   'utf8');
 
 const activityId = 9101;
