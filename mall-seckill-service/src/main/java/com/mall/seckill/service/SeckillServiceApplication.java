@@ -4,7 +4,11 @@ import com.mall.close.CloseMqConfiguration;
 import com.mall.infra.InfraModuleConfiguration;
 import com.mall.payment.PaymentModuleConfiguration;
 import com.mall.seckill.admin.SeckillAdminConfiguration;
+import com.mall.seckill.core.config.SeckillApiConfiguration;
 import com.mall.seckill.core.config.SeckillCoreConfiguration;
+import com.mall.seckill.core.config.SeckillLocalOrderConfiguration;
+import com.mall.seckill.core.config.SeckillMqConfiguration;
+import com.mall.seckill.core.config.SeckillRefundConfiguration;
 import com.mall.trade.TradeModuleConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -22,6 +26,10 @@ import org.springframework.context.annotation.Import;
         PaymentModuleConfiguration.class,
         CloseMqConfiguration.class,
         SeckillCoreConfiguration.class,
+        SeckillMqConfiguration.class,
+        SeckillApiConfiguration.class,
+        SeckillLocalOrderConfiguration.class,
+        SeckillRefundConfiguration.class,
         SeckillAdminConfiguration.class
 })
 public class SeckillServiceApplication {

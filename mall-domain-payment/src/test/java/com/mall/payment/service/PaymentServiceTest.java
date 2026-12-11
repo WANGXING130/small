@@ -10,7 +10,7 @@ import com.mall.payment.entity.PayRefund;
 import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
-import com.mall.seckill.core.service.SeckillRefundStateService;
+import com.mall.seckill.core.service.refund.SeckillRefundStateService;
 import com.mall.trade.service.RefundStockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

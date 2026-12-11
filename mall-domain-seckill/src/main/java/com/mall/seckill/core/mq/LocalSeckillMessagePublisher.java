@@ -1,6 +1,8 @@
 package com.mall.seckill.core.mq;
 
-import com.mall.seckill.core.service.SeckillOrderMessageHandler;
+import com.mall.seckill.core.message.SeckillOrderMessage;
+
+import com.mall.seckill.core.service.order.SeckillOrderMessageHandler;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 

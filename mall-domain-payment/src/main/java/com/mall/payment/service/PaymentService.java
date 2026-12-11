@@ -11,7 +11,7 @@ import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
 import com.mall.seckill.api.enums.OrderStatus;
-import com.mall.seckill.core.service.SeckillRefundStateService;
+import com.mall.seckill.core.service.refund.SeckillRefundStateService;
 import com.mall.trade.service.RefundStockService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;

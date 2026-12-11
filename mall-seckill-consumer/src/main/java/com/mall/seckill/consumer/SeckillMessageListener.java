@@ -1,7 +1,7 @@
 package com.mall.seckill.consumer;
 
-import com.mall.seckill.core.mq.SeckillMessageCodec;
-import com.mall.seckill.core.service.SeckillOrderMessageHandler;
+import com.mall.seckill.core.message.SeckillMessageCodec;
+import com.mall.seckill.core.service.order.SeckillOrderMessageHandler;
 import org.springframework.stereotype.Component;
 
 @Component

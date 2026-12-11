@@ -1,7 +1,7 @@
 package com.mall.payment.service;
 
 import com.mall.infra.id.RedisIdWorker;
-import com.mall.seckill.core.service.OrderNoGenerator;
+import com.mall.seckill.core.service.base.OrderNoGenerator;
 import com.mall.trade.service.TradeOrderNoGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -9,6 +9,7 @@
 ```
 seckill-mall
 ├── mall-common              统一响应、错误码、业务异常
+├── mall-archunit            共享 ArchUnit 规则（service/consumer/job 复用）
 ├── mall-infra               RedisIdWorker、Clock、共享配置（Order/Close/Payment/Job）
 ├── mall-api-auth            认证 DTO
 ├── mall-api-payment         支付 DTO、PayableOrderPort
@@ -32,12 +33,13 @@ seckill-mall
 
 应用装配改为模块显式 `@Import`，不再统一 `scanBasePackages = "com.mall"`：
 
-- infra 暴露 `InfraModuleConfiguration`（Clock、RedisIdWorker、共享配置属性）；trade/payment/admin 各暴露一个模块配置；close 拆成 `CloseMqConfiguration` / `CloseServiceConfiguration` / `CloseRepositoryConfiguration`；seckill 使用 `SeckillCoreConfiguration`；
-- `mall-seckill-service`：Infra + Trade + Payment + CloseMq + SeckillCore + SeckillAdmin；
-- `mall-seckill-consumer`：Infra + Trade + SeckillCore + 三个 Close 配置（需要 close 生产者投递/重投延迟关单消息）；
-- `mall-job`：Infra + Trade + Payment + SeckillCore + SeckillAdmin。
+- infra 暴露 `InfraModuleConfiguration`（Clock、RedisIdWorker、共享配置属性）；trade/payment/admin 各暴露一个模块配置；close 拆成 `CloseMqConfiguration` / `CloseServiceConfiguration` / `CloseRepositoryConfiguration`；
+- seckill 按角色切片：`SeckillCoreConfiguration`（message/redis/repository/base）、`SeckillMqConfiguration`、`SeckillApiConfiguration`、`SeckillOrderConfiguration`、`SeckillLocalOrderConfiguration`（mq.enabled=false 时装配建单处理器）、`SeckillCloseConfiguration`、`SeckillRefundConfiguration`、`SeckillJobConfiguration`、`SeckillStartupConfiguration`；
+- `mall-seckill-service`：Infra + Trade + Payment + CloseMq + SeckillCore/Mq/Api/LocalOrder/Refund + SeckillAdmin；
+- `mall-seckill-consumer`：Infra + Trade + SeckillCore/Order/Close/Startup + 三个 Close 配置（需要 close 生产者投递/重投延迟关单消息）；
+- `mall-job`：Infra + Trade + Payment + SeckillCore/Close/Refund/Job/Startup + SeckillAdmin。
 
-三个应用各有一个 `@SpringBootTest` 上下文冒烟测试，校验装配切片；漏 Bean 会在 CI 直接失败。
+三个应用各有一个 `@SpringBootTest` 上下文冒烟测试，同时断言必需 Bean 存在、非本角色 Bean 不存在（如 consumer 不创建退款状态服务和秒杀消息生产者）；装配回归会在 CI 直接失败。
 
 ## 2. 快速启动
 
@@ -125,7 +127,7 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-11，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分与显式装配后）：**241 个用例（225 个单测 + 16 个 Testcontainers）**；本地无 Docker 时 16 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
+本地验证（2026-12-11，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分、显式装配与角色切片后）：**257 个用例（241 个单测 + 16 个 Testcontainers）**；本地无 Docker 时 16 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
 另含 16 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。
 
@@ -133,7 +135,7 @@ CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dap
 
 ### 架构护栏
 
-`ArchitectureBoundaryTest`（ArchUnit，位于 `mall-seckill-service`）随 `mvn test` 执行，跨域 repository/entity 访问是硬规则：
+`ArchitectureBoundaryTest`（ArchUnit，规则由 `mall-archunit` 共享，在 service/consumer/job 各自 classpath 执行）随 `mvn test` 执行，跨域 repository/entity 访问是硬规则：
 
 - redis 基础设施不得依赖 seckill service；
 - 各域不得直接访问其他域的 repository/entity；

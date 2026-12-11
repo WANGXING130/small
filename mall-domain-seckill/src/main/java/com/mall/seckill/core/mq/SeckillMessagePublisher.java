@@ -1,5 +1,7 @@
 package com.mall.seckill.core.mq;
 
+import com.mall.seckill.core.message.SeckillOrderMessage;
+
 /**
  * 秒杀建单消息发布端口。
  *

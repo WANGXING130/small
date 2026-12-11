@@ -1,5 +1,9 @@
 package com.mall.seckill.core.mq;
 
+import com.mall.seckill.core.message.SeckillMessageCodec;
+
+import com.mall.seckill.core.message.SeckillOrderMessage;
+
 import com.mall.seckill.core.properties.SeckillProperties;
 import org.apache.rocketmq.client.exception.MQClientException;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;

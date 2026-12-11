@@ -1,7 +1,7 @@
 package com.mall.close.service;
 
 import com.mall.close.api.CloseResult;
-import com.mall.seckill.core.service.SeckillCancelService;
+import com.mall.seckill.core.service.close.SeckillCancelService;
 import org.springframework.stereotype.Service;
 
 /**
