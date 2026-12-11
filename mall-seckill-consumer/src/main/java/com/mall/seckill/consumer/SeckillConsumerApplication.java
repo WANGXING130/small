@@ -1,15 +1,23 @@
 package com.mall.seckill.consumer;
 
+import com.mall.close.CloseMqConfiguration;
+import com.mall.close.CloseRepositoryConfiguration;
+import com.mall.close.CloseServiceConfiguration;
+import com.mall.infra.InfraModuleConfiguration;
+import com.mall.seckill.core.config.SeckillCoreConfiguration;
+import com.mall.trade.TradeModuleConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Import;
 
-@SpringBootApplication(scanBasePackages = {
-        "com.mall.infra",
-        "com.mall.trade",
-        "com.mall.seckill.core",
-        "com.mall.seckill.consumer",
-        "com.mall.close.service",
-        "com.mall.close.repository"
+@SpringBootApplication(scanBasePackages = "com.mall.seckill.consumer")
+@Import({
+        InfraModuleConfiguration.class,
+        TradeModuleConfiguration.class,
+        SeckillCoreConfiguration.class,
+        CloseMqConfiguration.class,
+        CloseServiceConfiguration.class,
+        CloseRepositoryConfiguration.class
 })
 public class SeckillConsumerApplication {
 

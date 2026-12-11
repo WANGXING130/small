@@ -21,6 +21,10 @@
         </dependency>
         <dependency>
             <groupId>com.mall</groupId>
+            <artifactId>mall-infra</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mall</groupId>
             <artifactId>mall-api-auth</artifactId>
         </dependency>
         <dependency>
@@ -42,6 +46,10 @@
         <dependency>
             <groupId>com.mall</groupId>
             <artifactId>mall-domain-seckill</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mall</groupId>
+            <artifactId>mall-domain-trade</artifactId>
         </dependency>
         <dependency>
             <groupId>com.mall</groupId>
