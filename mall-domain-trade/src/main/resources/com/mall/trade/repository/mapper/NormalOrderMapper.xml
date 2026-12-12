@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.trade.repository.mapper.NormalOrderMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO oms_order(order_no, client_request_id, user_id, source, total_amount,
+                              pay_amount, status, expire_time)
+        VALUES (#{orderNo}, #{clientRequestId}, #{userId}, #{source}, #{totalAmount},
+                #{payAmount}, #{status}, #{expireTime})
+        ]]>
+    </insert>
+
+    <insert id="insertItem">
+        <![CDATA[
+        INSERT INTO oms_order_item(order_no, sku_id, quantity, unit_price)
+        VALUES (#{orderNo}, #{skuId}, #{quantity}, #{unitPrice})
+        ]]>
+    </insert>
+
+    <select id="findByClientRequestId" resultType="com.mall.trade.entity.NormalOrder">
+        <![CDATA[
+        SELECT * FROM oms_order WHERE user_id = #{userId} AND client_request_id = #{clientRequestId}
+        ]]>
+    </select>
+
+    <select id="countActiveBySku" resultType="int">
+        <![CDATA[
+        SELECT COUNT(*) FROM oms_order o JOIN oms_order_item i ON i.order_no = o.order_no
+        WHERE i.sku_id = #{skuId} AND o.status = 0
+        ]]>
+    </select>
+
+    <select id="findByOrderNo" resultType="com.mall.trade.entity.NormalOrder">
+        <![CDATA[
+        SELECT * FROM oms_order WHERE order_no = #{orderNo}
+        ]]>
+    </select>
+
+    <select id="findItems" resultType="com.mall.trade.entity.NormalOrderItem">
+        <![CDATA[
+        SELECT sku_id, quantity, unit_price FROM oms_order_item
+        WHERE order_no = #{orderNo} ORDER BY id
+        ]]>
+    </select>
+
+    <update id="cancel">
+        <![CDATA[
+        UPDATE oms_order SET status = 2, cancel_time = NOW(3)
+        WHERE order_no = #{orderNo} AND status = 0
+        ]]>
+    </update>
+
+    <update id="markPaidByPayment">
+        <![CDATA[
+        UPDATE oms_order SET status = 1, pay_time = NOW(3)
+        WHERE order_no = #{orderNo} AND status = 0
+        ]]>
+    </update>
+
+    <update id="markRefundedByPayment">
+        <![CDATA[
+        UPDATE oms_order SET status = 3 WHERE order_no = #{orderNo} AND status = 1
+        ]]>
+    </update>
+
+    <select id="findExpired" resultType="com.mall.trade.entity.NormalOrder">
+        <![CDATA[
+        SELECT * FROM oms_order WHERE status = 0 AND expire_time <= #{now}
+        ORDER BY expire_time LIMIT #{limit}
+        ]]>
+    </select>
+</mapper>
