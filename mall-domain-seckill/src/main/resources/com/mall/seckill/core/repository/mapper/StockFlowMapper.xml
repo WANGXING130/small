@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.seckill.core.repository.mapper.StockFlowMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO stock_flow(activity_id, sku_id, biz_no, biz_type, quantity,
+                               before_stock, after_stock, remark)
+        VALUES (#{activityId}, #{skuId}, #{bizNo}, #{bizType}, #{quantity},
+                #{beforeStock}, #{afterStock}, #{remark})
+        ]]>
+    </insert>
+</mapper>

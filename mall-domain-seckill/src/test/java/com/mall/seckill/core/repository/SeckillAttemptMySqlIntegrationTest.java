@@ -1,8 +1,15 @@
 package com.mall.seckill.core.repository;
 
 import com.mall.seckill.core.entity.SeckillAttempt;
+import com.mall.seckill.core.repository.mapper.SeckillAttemptMapper;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -42,7 +49,14 @@ class SeckillAttemptMySqlIntegrationTest {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
         jdbc = new JdbcTemplate(dataSource);
-        attemptRepository = new SeckillAttemptRepository(jdbc);
+        Configuration configuration = new Configuration(
+                new Environment("test", new SpringManagedTransactionFactory(), dataSource));
+        configuration.setMapUnderscoreToCamelCase(true);
+        configuration.setArgNameBasedConstructorAutoMapping(true);
+        configuration.addMapper(SeckillAttemptMapper.class);
+        SqlSessionFactory sqlSessionFactory = new SqlSessionFactoryBuilder().build(configuration);
+        attemptRepository = new SeckillAttemptRepository(
+                new SqlSessionTemplate(sqlSessionFactory).getMapper(SeckillAttemptMapper.class));
         transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
 
         jdbc.execute("CREATE TABLE seckill_attempt ("

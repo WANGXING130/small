@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.seckill.core.repository.mapper.SeckillOrderMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO seckill_order(order_no, attempt_id, activity_id, sku_id, user_id,
+                                  quantity, seckill_price, pay_amount, status, expire_time)
+        VALUES (#{orderNo}, #{attemptId}, #{activityId}, #{skuId}, #{userId},
+                #{quantity}, #{seckillPrice}, #{payAmount}, 0, #{expireTime})
+        ]]>
+    </insert>
+
+    <select id="findByOrderNo" resultType="com.mall.seckill.core.entity.SeckillOrder">
+        <![CDATA[
+        SELECT * FROM seckill_order WHERE order_no = #{orderNo}
+        ]]>
+    </select>
+
+    <select id="findByAttemptId" resultType="com.mall.seckill.core.entity.SeckillOrder">
+        <![CDATA[
+        SELECT * FROM seckill_order WHERE attempt_id = #{attemptId}
+        ]]>
+    </select>
+
+    <select id="findByActivitySkuUser" resultType="com.mall.seckill.core.entity.SeckillOrder">
+        <![CDATA[
+        SELECT * FROM seckill_order
+        WHERE activity_id = #{activityId} AND sku_id = #{skuId} AND user_id = #{userId}
+          AND status IN (0, 1) ORDER BY id DESC LIMIT 1
+        ]]>
+    </select>
+
+    <select id="findLatestByActivitySkuUser"
+            resultType="com.mall.seckill.core.entity.SeckillOrder">
+        <![CDATA[
+        SELECT * FROM seckill_order
+        WHERE activity_id = #{activityId} AND sku_id = #{skuId} AND user_id = #{userId}
+        ORDER BY id DESC LIMIT 1
+        ]]>
+    </select>
+
+    <select id="findExpired" resultType="com.mall.seckill.core.entity.ExpiredOrder">
+        <![CDATA[
+        SELECT order_no, attempt_id, activity_id, sku_id, user_id FROM seckill_order
+        WHERE status = 0 AND expire_time <= #{now}
+        ORDER BY expire_time LIMIT #{limit}
+        ]]>
+    </select>
+
+    <update id="cancel">
+        <![CDATA[
+        UPDATE seckill_order SET status = 2, cancel_time = NOW(3), cancel_reason = #{reason}
+        WHERE order_no = #{orderNo} AND status = 0
+        ]]>
+    </update>
+
+    <update id="markPaid">
+        <![CDATA[
+        UPDATE seckill_order SET status = 1, pay_time = NOW(3)
+        WHERE order_no = #{orderNo} AND status = 0
+        ]]>
+    </update>
+
+    <update id="markRefunded">
+        <![CDATA[
+        UPDATE seckill_order SET status = 3 WHERE order_no = #{orderNo} AND status = 1
+        ]]>
+    </update>
+
+    <select id="countUnpaidByActivity" resultType="int">
+        <![CDATA[
+        SELECT COUNT(*) FROM seckill_order WHERE activity_id = #{activityId} AND status = 0
+        ]]>
+    </select>
+
+    <select id="countByActivity" resultType="java.lang.Long">
+        <![CDATA[
+        SELECT COUNT(*) FROM seckill_order WHERE activity_id = #{activityId}
+        ]]>
+    </select>
+</mapper>

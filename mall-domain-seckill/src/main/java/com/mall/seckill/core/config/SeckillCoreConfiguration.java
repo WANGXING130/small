@@ -1,6 +1,7 @@
 package com.mall.seckill.core.config;
 
 import com.mall.seckill.core.properties.SeckillProperties;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 @EnableConfigurationProperties(SeckillProperties.class)
+@MapperScan("com.mall.seckill.core.repository.mapper")
 @ComponentScan({
         "com.mall.seckill.core.message",
         "com.mall.seckill.core.redis",

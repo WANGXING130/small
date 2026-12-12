@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.seckill.core.repository.mapper.SeckillSkuMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO seckill_sku(activity_id, sku_id, seckill_price, total_stock,
+                                limit_per_user, status)
+        VALUES (#{activityId}, #{skuId}, #{seckillPrice}, #{totalStock}, 1, 1)
+        ]]>
+    </insert>
+
+    <select id="findByActivityId" resultType="com.mall.seckill.core.entity.SeckillSku">
+        <![CDATA[
+        SELECT id, activity_id, sku_id, seckill_price, total_stock, limit_per_user, status
+        FROM seckill_sku WHERE activity_id = #{activityId} ORDER BY id
+        ]]>
+    </select>
+
+    <select id="findByActivityIdAndSkuId" resultType="com.mall.seckill.core.entity.SeckillSku">
+        <![CDATA[
+        SELECT id, activity_id, sku_id, seckill_price, total_stock, limit_per_user, status
+        FROM seckill_sku WHERE activity_id = #{activityId} AND sku_id = #{skuId}
+        ]]>
+    </select>
+</mapper>
