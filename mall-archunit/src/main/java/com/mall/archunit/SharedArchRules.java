@@ -87,6 +87,14 @@ public final class SharedArchRules {
                     .areAssignableTo("org.springframework.jdbc.core.JdbcTemplate");
 
     /**
+     * MyBatis mapper 只能放在 repository 层，避免 SQL 映射散落到 service/controller。
+     */
+    public static final ArchRule MYBATIS_MAPPERS_ONLY_IN_REPOSITORIES =
+            classes().that().areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
+                    .should().resideInAnyPackage("..repository..")
+                    .allowEmptyShould(true);
+
+    /**
      * controller 只放在 controller 包，不能散落到 repository/service 包。
      */
     public static final ArchRule CONTROLLERS_ONLY_IN_WEB_LAYER =

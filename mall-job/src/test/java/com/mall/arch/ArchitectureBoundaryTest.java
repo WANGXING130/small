@@ -41,6 +41,10 @@ class ArchitectureBoundaryTest {
             SharedArchRules.JDBC_TEMPLATE_ONLY_IN_REPOSITORIES;
 
     @ArchTest
+    static final ArchRule mybatisMappersOnlyInRepositories =
+            SharedArchRules.MYBATIS_MAPPERS_ONLY_IN_REPOSITORIES;
+
+    @ArchTest
     static final ArchRule controllersOnlyInWebLayer =
             SharedArchRules.CONTROLLERS_ONLY_IN_WEB_LAYER;
 }

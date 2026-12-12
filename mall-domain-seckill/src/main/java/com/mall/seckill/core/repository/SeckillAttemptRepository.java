@@ -11,7 +11,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class SeckillAttemptRepository {
 
     private static final RowMapper<SeckillAttempt> MAPPER = (rs, rowNum) -> {
@@ -28,9 +30,7 @@ public class SeckillAttemptRepository {
 
     private final JdbcTemplate jdbc;
 
-    public SeckillAttemptRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * 必须在消费者建单事务内调用；重复键会让整个事务回滚。

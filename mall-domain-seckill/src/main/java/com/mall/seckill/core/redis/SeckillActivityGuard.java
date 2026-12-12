@@ -8,19 +8,18 @@ import org.springframework.stereotype.Service;
 import java.util.Map;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 活动窗口校验：依赖预热时写入的活动快照，避免每次下单查 DB。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillActivityGuard {
 
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
 
-    public SeckillActivityGuard(StringRedisTemplate redis, SeckillKeyBuilder keys) {
-        this.redis = redis;
-        this.keys = keys;
-    }
+
 
     public Optional<ActivityWindow> getWindow(long activityId) {
         Map<Object, Object> snapshot = redis.opsForHash().entries(keys.activityKey(activityId));

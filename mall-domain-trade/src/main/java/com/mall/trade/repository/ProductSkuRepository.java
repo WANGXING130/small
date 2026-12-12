@@ -9,7 +9,9 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class ProductSkuRepository {
 
     private static final RowMapper<ProductSku> MAPPER = (rs, rowNum) -> new ProductSku(
@@ -20,9 +22,7 @@ public class ProductSkuRepository {
 
     private final JdbcTemplate jdbc;
 
-    public ProductSkuRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * 初始化 SKU：已存在时只更新名称/价格，不覆盖 status，避免把已下架商品重新上架。

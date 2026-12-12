@@ -10,20 +10,18 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 按单号关闭普通订单。
  */
 @Service
+@RequiredArgsConstructor
 public class NormalOrderCloseService {
 
     private final NormalOrderRepository orderRepository;
     private final NormalOrderCancelTxService cancelTxService;
 
-    public NormalOrderCloseService(NormalOrderRepository orderRepository,
-                                   NormalOrderCancelTxService cancelTxService) {
-        this.orderRepository = orderRepository;
-        this.cancelTxService = cancelTxService;
-    }
+
 
     public CloseResult close(String orderNo) {
         Optional<NormalOrder> optional = orderRepository.findByOrderNo(orderNo);

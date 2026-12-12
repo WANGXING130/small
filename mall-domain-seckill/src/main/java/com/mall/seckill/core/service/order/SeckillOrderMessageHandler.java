@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 /**
  * DCL 版消费者：
  * - msgIdSet（attempt）预检；
@@ -34,6 +35,7 @@ import java.util.UUID;
  * - 锁忙时短暂重试，仍失败则保留 pending，交给恢复 Job 稍后处理。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillOrderMessageHandler {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillOrderMessageHandler.class);
@@ -49,23 +51,7 @@ public class SeckillOrderMessageHandler {
     private final SeckillAttemptClaimService attemptClaimService;
     private final OrderNoGenerator orderNoGenerator;
 
-    public SeckillOrderMessageHandler(SeckillOrderRepository orderRepository,
-                                      SeckillOrderTxService txService,
-                                      SeckillLuaExecutor luaExecutor,
-                                      SeckillStateStore stateStore,
-                                      SeckillKeyBuilder keys,
-                                      RedisDistributedLock lock,
-                                      SeckillAttemptClaimService attemptClaimService,
-                                      OrderNoGenerator orderNoGenerator) {
-        this.orderRepository = orderRepository;
-        this.txService = txService;
-        this.luaExecutor = luaExecutor;
-        this.stateStore = stateStore;
-        this.keys = keys;
-        this.lock = lock;
-        this.attemptClaimService = attemptClaimService;
-        this.orderNoGenerator = orderNoGenerator;
-    }
+
 
     public void handle(SeckillOrderMessage message) {
         if (stateStore.isProcessed(message.activityId(), message.skuId(), message.attempt())) {

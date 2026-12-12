@@ -23,10 +23,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 活动预热：活动快照 + 各 SKU 库存写入 Redis。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillPreheatService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillPreheatService.class);
@@ -40,19 +42,7 @@ public class SeckillPreheatService {
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
 
-    public SeckillPreheatService(SeckillActivityRepository activityRepository,
-                                 SeckillSkuRepository skuRepository,
-                                 SeckillStockRepository stockRepository,
-                                 SeckillOrderRepository orderRepository,
-                                 StringRedisTemplate redis,
-                                 SeckillKeyBuilder keys) {
-        this.activityRepository = activityRepository;
-        this.skuRepository = skuRepository;
-        this.stockRepository = stockRepository;
-        this.orderRepository = orderRepository;
-        this.redis = redis;
-        this.keys = keys;
-    }
+
 
     public void preheat(long activityId) {
         SeckillActivity activity = activityRepository.findById(activityId)

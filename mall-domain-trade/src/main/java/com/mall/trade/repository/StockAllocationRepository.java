@@ -3,14 +3,14 @@ package com.mall.trade.repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class StockAllocationRepository {
 
     private final JdbcTemplate jdbc;
 
-    public StockAllocationRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * direction: 1 普通→秒杀；2 秒杀→普通。

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * attempt 终态仲裁：
  * - 消费者事务插入 ORDERED；
@@ -14,6 +15,7 @@ import java.util.Optional;
  * - attempt_id 唯一键保证只有一方获胜。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillAttemptClaimService {
 
     public enum Status {
@@ -30,9 +32,7 @@ public class SeckillAttemptClaimService {
 
     private final SeckillAttemptRepository attemptRepository;
 
-    public SeckillAttemptClaimService(SeckillAttemptRepository attemptRepository) {
-        this.attemptRepository = attemptRepository;
-    }
+
 
     /**
      * 尝试把 attempt 抢占为 FAILED。

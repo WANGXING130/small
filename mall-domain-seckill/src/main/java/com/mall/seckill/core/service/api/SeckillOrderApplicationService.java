@@ -26,11 +26,13 @@ import org.springframework.stereotype.Service;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 秒杀下单编排（方案 A）：
  * 幂等键 = (activityId, skuId, userId)，服务端生成 attempt；发送结果未知时不回滚，保持 PENDING，由恢复 Job 到期 claim FAILED。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillOrderApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillOrderApplicationService.class);
@@ -44,23 +46,7 @@ public class SeckillOrderApplicationService {
     private final SeckillProperties properties;
     private final SeckillAttemptClaimService attemptClaimService;
 
-    public SeckillOrderApplicationService(SeckillTokenService tokenService,
-                                          SeckillActivityGuard activityGuard,
-                                          SeckillStateStore stateStore,
-                                          SeckillLuaExecutor luaExecutor,
-                                          SeckillMessagePublisher publisher,
-                                          SeckillOrderRepository orderRepository,
-                                          SeckillProperties properties,
-                                          SeckillAttemptClaimService attemptClaimService) {
-        this.tokenService = tokenService;
-        this.activityGuard = activityGuard;
-        this.stateStore = stateStore;
-        this.luaExecutor = luaExecutor;
-        this.publisher = publisher;
-        this.orderRepository = orderRepository;
-        this.properties = properties;
-        this.attemptClaimService = attemptClaimService;
-    }
+
 
     public CreateSeckillOrderResponse create(long userId, CreateSeckillOrderRequest request) {
         if (request.qty() != 1) {

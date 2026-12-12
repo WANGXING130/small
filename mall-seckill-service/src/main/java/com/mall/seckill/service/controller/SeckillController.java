@@ -18,22 +18,20 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 用户侧秒杀接口。用户身份从登录 JWT 中解析。
  * 幂等键为 (activityId, skuId, userId)，客户端无需生成 requestId。
  */
 @RestController
 @RequestMapping("/api/v1/seckill")
+@RequiredArgsConstructor
 public class SeckillController {
 
     private final SeckillTokenService tokenService;
     private final SeckillOrderApplicationService orderService;
 
-    public SeckillController(SeckillTokenService tokenService,
-                             SeckillOrderApplicationService orderService) {
-        this.tokenService = tokenService;
-        this.orderService = orderService;
-    }
+
 
     @PostMapping("/token")
     public Result<TokenResponse> token(@AuthenticationPrincipal AuthUser user,

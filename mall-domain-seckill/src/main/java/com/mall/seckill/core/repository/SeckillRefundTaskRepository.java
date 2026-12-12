@@ -10,7 +10,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class SeckillRefundTaskRepository {
 
     private static final RowMapper<SeckillRefundTask> MAPPER = (rs, rowNum) -> {
@@ -35,9 +37,7 @@ public class SeckillRefundTaskRepository {
 
     private final JdbcTemplate jdbc;
 
-    public SeckillRefundTaskRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * last_error 列为 VARCHAR(255)，统一在仓库层截断，避免 Redis 异常消息过长导致更新失败。

@@ -15,10 +15,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 普通库存：种子、普通下单扣减/取消回补、向秒杀划拨。
  */
 @Service
+@RequiredArgsConstructor
 public class InventoryStockService {
 
     private final ProductSkuRepository productSkuRepository;
@@ -27,17 +29,7 @@ public class InventoryStockService {
     private final StockAllocationRepository allocationRepository;
     private final NormalOrderRepository normalOrderRepository;
 
-    public InventoryStockService(ProductSkuRepository productSkuRepository,
-                                 InvStockRepository stockRepository,
-                                 InvStockFlowRepository flowRepository,
-                                 StockAllocationRepository allocationRepository,
-                                 NormalOrderRepository normalOrderRepository) {
-        this.productSkuRepository = productSkuRepository;
-        this.stockRepository = stockRepository;
-        this.flowRepository = flowRepository;
-        this.allocationRepository = allocationRepository;
-        this.normalOrderRepository = normalOrderRepository;
-    }
+
 
     /**
      * 初始化/显式重置库存。已存在的库存必须在有在途业务时拒绝重置：

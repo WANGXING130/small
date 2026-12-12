@@ -14,7 +14,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class SeckillActivityRepository {
 
     private static final String COLUMNS =
@@ -32,9 +34,7 @@ public class SeckillActivityRepository {
 
     private final JdbcTemplate jdbc;
 
-    public SeckillActivityRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     public long insert(String name, String requestId, LocalDateTime startTime, LocalDateTime endTime,
                        int payTimeoutSeconds, boolean releaseQuotaOnCancel) {

@@ -5,17 +5,17 @@ import com.mall.common.error.ErrorCode;
 import com.mall.trade.repository.ProductSkuRepository;
 import org.springframework.stereotype.Service;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 商品 SKU 查询/校验，供其他域通过 service 访问，避免直接依赖 trade.repository。
  */
 @Service
+@RequiredArgsConstructor
 public class ProductSkuService {
 
     private final ProductSkuRepository productSkuRepository;
 
-    public ProductSkuService(ProductSkuRepository productSkuRepository) {
-        this.productSkuRepository = productSkuRepository;
-    }
+
 
     /**
      * 商品必须存在且上架，否则抛 SKU_NOT_FOUND。

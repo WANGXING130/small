@@ -9,7 +9,9 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class SeckillSkuRepository {
 
     private static final String COLUMNS =
@@ -26,9 +28,7 @@ public class SeckillSkuRepository {
 
     private final JdbcTemplate jdbc;
 
-    public SeckillSkuRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     public long insert(long activityId, long skuId, BigDecimal seckillPrice, int totalStock) {
         jdbc.update("INSERT INTO seckill_sku(activity_id, sku_id, seckill_price, total_stock, "

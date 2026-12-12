@@ -7,17 +7,17 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 秒杀订单查询端口的实现，仅暴露回补普通库存所需的 sku/quantity。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillOrderQueryAdapter implements SeckillOrderQueryPort {
 
     private final SeckillOrderRepository orderRepository;
 
-    public SeckillOrderQueryAdapter(SeckillOrderRepository orderRepository) {
-        this.orderRepository = orderRepository;
-    }
+
 
     @Override
     public Optional<SeckillOrderLine> findLine(String orderNo) {

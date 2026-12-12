@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.payment.repository.mapper.PayOrderMapper">
+
+
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO pay_order(pay_no, biz_type, order_no, user_id, amount, status)
+        VALUES (#{payNo}, #{bizType}, #{orderNo}, #{userId}, #{amount}, 0)
+        ]]>
+    </insert>
+
+    <select id="findByPayNo" resultType="com.mall.payment.entity.PayOrder">
+        <![CDATA[
+        SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at
+        FROM pay_order WHERE pay_no = #{payNo}
+        ]]>
+    </select>
+
+    <select id="findByPayNoForUpdate" resultType="com.mall.payment.entity.PayOrder">
+        <![CDATA[
+        SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at
+        FROM pay_order WHERE pay_no = #{payNo} FOR UPDATE
+        ]]>
+    </select>
+
+    <select id="findByBizOrder" resultType="com.mall.payment.entity.PayOrder">
+        <![CDATA[
+        SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at
+        FROM pay_order WHERE biz_type = #{bizType} AND order_no = #{orderNo} LIMIT 1
+        ]]>
+    </select>
+
+    <update id="markPaid">
+        <![CDATA[
+        UPDATE pay_order SET status = 1, paid_at = NOW(3)
+        WHERE pay_no = #{payNo} AND status = 0
+        ]]>
+    </update>
+
+    <update id="markRefunded">
+        <![CDATA[
+        UPDATE pay_order SET status = 4 WHERE pay_no = #{payNo} AND status = 1
+        ]]>
+    </update>
+
+    <update id="closeStalePending">
+        <![CDATA[
+        UPDATE pay_order SET status = 2 WHERE status = 0 AND id IN (
+          SELECT id FROM (
+            SELECT p.id FROM pay_order p
+            LEFT JOIN oms_order o ON p.biz_type = 1 AND o.order_no = p.order_no
+            LEFT JOIN seckill_order s ON p.biz_type = 2 AND s.order_no = p.order_no
+            WHERE p.status = 0 AND (
+              (p.biz_type = 1 AND (o.order_no IS NULL OR o.status <> 0
+                OR o.expire_time <= NOW(3)))
+              OR (p.biz_type = 2 AND (s.order_no IS NULL OR s.status <> 0
+                OR s.expire_time <= NOW(3)))
+            ) ORDER BY p.id LIMIT #{limit}
+          ) stale
+        )
+        ]]>
+    </update>
+
+    <select id="findPaidAnomalies" resultType="com.mall.payment.entity.PaymentAnomaly">
+        <![CDATA[
+        SELECT p.pay_no, p.biz_type, p.order_no, p.amount,
+               CASE p.biz_type WHEN 1 THEN o.status ELSE s.status END AS order_status
+        FROM pay_order p
+        LEFT JOIN oms_order o ON p.biz_type = 1 AND o.order_no = p.order_no
+        LEFT JOIN seckill_order s ON p.biz_type = 2 AND s.order_no = p.order_no
+        WHERE p.status = 1 AND (
+          (p.biz_type = 1 AND (o.order_no IS NULL OR o.status <> 1))
+          OR (p.biz_type = 2 AND (s.order_no IS NULL OR s.status <> 1))
+        ) ORDER BY p.id LIMIT #{limit}
+        ]]>
+    </select>
+</mapper>

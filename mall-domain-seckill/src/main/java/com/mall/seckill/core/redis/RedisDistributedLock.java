@@ -7,11 +7,13 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 
+import lombok.RequiredArgsConstructor;
 /**
  * DCL 版轻量锁：单次 SET NX PX，不等待、不续期。
  * 拿不到锁由调用方直接放弃本次重复消息。
  */
 @Component
+@RequiredArgsConstructor
 public class RedisDistributedLock {
 
     private static final Logger log = LoggerFactory.getLogger(RedisDistributedLock.class);
@@ -19,10 +21,7 @@ public class RedisDistributedLock {
     private final LockRedisClient redis;
     private final SeckillProperties properties;
 
-    public RedisDistributedLock(LockRedisClient redis, SeckillProperties properties) {
-        this.redis = redis;
-        this.properties = properties;
-    }
+
 
     public boolean tryLock(String key, String token) {
         if (!properties.getLock().isEnabled()) {

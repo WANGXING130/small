@@ -18,11 +18,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
+import lombok.RequiredArgsConstructor;
 /**
  * RocketMQ 定时消息实现：普通订单和秒杀订单各用一个 topic。
  */
 @Component
 @ConditionalOnProperty(prefix = "seckill.close", name = "mq-enabled", havingValue = "true")
+@RequiredArgsConstructor
 public class RocketMqOrderClosePublisher
         implements OrderCloseMessagePublisher, InitializingBean, DisposableBean {
 
@@ -35,11 +37,7 @@ public class RocketMqOrderClosePublisher
     private volatile DefaultMQProducer producer;
     private volatile long nextStartAttemptAt;
 
-    public RocketMqOrderClosePublisher(SeckillProperties seckillProperties,
-                                       CloseProperties closeProperties) {
-        this.seckillProperties = seckillProperties;
-        this.closeProperties = closeProperties;
-    }
+
 
     @Override
     public void afterPropertiesSet() {

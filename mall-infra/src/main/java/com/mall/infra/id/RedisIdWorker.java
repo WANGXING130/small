@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 基于 Redis INCR 的全局 ID：高 31 位为 epoch 秒，低 32 位为当天序列。
  *
@@ -18,6 +19,7 @@ import java.util.List;
  * 否则不同前缀可能返回相同的 long。计数器必须位于持久化、不淘汰的 Redis。</p>
  */
 @Component
+@RequiredArgsConstructor
 public class RedisIdWorker {
 
     private static final long BEGIN_TIMESTAMP = 1640995200L; // 2022-01-01T00:00:00Z
@@ -42,10 +44,7 @@ public class RedisIdWorker {
     private final StringRedisTemplate redis;
     private final Clock clock;
 
-    public RedisIdWorker(StringRedisTemplate redis, Clock clock) {
-        this.redis = redis;
-        this.clock = clock;
-    }
+
 
     public long nextId(String keyPrefix) {
         Instant now = clock.instant();

@@ -15,10 +15,12 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 活动结束库存回收 Job：DB 回收提交后清理该活动 Redis key。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillStockRecycleService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillStockRecycleService.class);
@@ -31,21 +33,7 @@ public class SeckillStockRecycleService {
     private final JobProperties jobProperties;
     private final OrderProperties orderProperties;
 
-    public SeckillStockRecycleService(SeckillActivityRepository activityRepository,
-                                      SeckillSkuRepository skuRepository,
-                                      SeckillStockRecycleTxService recycleTxService,
-                                      StringRedisTemplate redis,
-                                      SeckillKeyBuilder keys,
-                                      JobProperties jobProperties,
-                                      OrderProperties orderProperties) {
-        this.activityRepository = activityRepository;
-        this.skuRepository = skuRepository;
-        this.recycleTxService = recycleTxService;
-        this.redis = redis;
-        this.keys = keys;
-        this.jobProperties = jobProperties;
-        this.orderProperties = orderProperties;
-    }
+
 
     /**
      * grace 应覆盖支付超时；即使不满足，findRecyclable 也会跳过有未支付订单的活动。

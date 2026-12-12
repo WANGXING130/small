@@ -9,10 +9,12 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 普通订单超时关单：低并发，靠状态 CAS + 本地事务保证只回补一次。
  */
 @Service
+@RequiredArgsConstructor
 public class NormalOrderTimeoutService {
 
     private static final Logger log = LoggerFactory.getLogger(NormalOrderTimeoutService.class);
@@ -20,11 +22,7 @@ public class NormalOrderTimeoutService {
     private final NormalOrderRepository orderRepository;
     private final NormalOrderCancelTxService cancelTxService;
 
-    public NormalOrderTimeoutService(NormalOrderRepository orderRepository,
-                                     NormalOrderCancelTxService cancelTxService) {
-        this.orderRepository = orderRepository;
-        this.cancelTxService = cancelTxService;
-    }
+
 
     public int cancelExpired(int limit) {
         return cancelExpired(limit, 0);

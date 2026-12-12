@@ -7,19 +7,19 @@ import com.xxl.job.core.context.XxlJobHelper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import lombok.RequiredArgsConstructor;
 /**
  * XXL-Job 执行器（seckill.job.mode=xxl）。
  * 任务名与 xxl-job-admin 中配置的 JobHandler 保持一致。
  */
 @Component
 @ConditionalOnProperty(prefix = "seckill.job", name = "mode", havingValue = "xxl")
+@RequiredArgsConstructor
 public class SeckillJobHandlers {
 
     private final JobTasks tasks;
 
-    public SeckillJobHandlers(JobTasks tasks) {
-        this.tasks = tasks;
-    }
+
 
     @XxlJob("seckillPendingRecovery")
     public void recoverPendingReservations() {

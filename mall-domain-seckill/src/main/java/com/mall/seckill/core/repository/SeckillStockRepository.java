@@ -8,7 +8,9 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class SeckillStockRepository {
 
     private static final RowMapper<SeckillStock> MAPPER = (rs, rowNum) -> new SeckillStock(
@@ -20,9 +22,7 @@ public class SeckillStockRepository {
 
     private final JdbcTemplate jdbc;
 
-    public SeckillStockRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     public void insert(long activityId, long skuId, int stock) {
         jdbc.update("INSERT INTO seckill_stock(activity_id, sku_id, stock, sold, version) "

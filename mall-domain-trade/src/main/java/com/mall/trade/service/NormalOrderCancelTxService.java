@@ -9,20 +9,18 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Comparator;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 普通订单超时关单事务：状态 CAS + 库存回补 + 流水。
  */
 @Service
+@RequiredArgsConstructor
 public class NormalOrderCancelTxService {
 
     private final NormalOrderRepository orderRepository;
     private final InventoryStockService inventoryStockService;
 
-    public NormalOrderCancelTxService(NormalOrderRepository orderRepository,
-                                      InventoryStockService inventoryStockService) {
-        this.orderRepository = orderRepository;
-        this.inventoryStockService = inventoryStockService;
-    }
+
 
     @Transactional
     public boolean cancel(NormalOrder order) {

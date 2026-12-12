@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 本地/单实例调度模式（seckill.job.mode=scheduling，默认）。
  * 生产使用 XXL-Job 时切到 mode=xxl，由 SeckillJobHandlers 接管。
@@ -15,15 +16,14 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(prefix = "seckill.job", name = "mode",
         havingValue = "scheduling", matchIfMissing = true)
+@RequiredArgsConstructor
 public class SeckillJobScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillJobScheduler.class);
 
     private final JobTasks tasks;
 
-    public SeckillJobScheduler(JobTasks tasks) {
-        this.tasks = tasks;
-    }
+
 
     @Scheduled(fixedDelayString = "${seckill.pending.scan-interval-ms:30000}")
     public void recoverPendingReservations() {
