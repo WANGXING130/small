@@ -16,13 +16,18 @@
 | [operations.md](operations.md) | Job 调度、指标告警、交易/库存对账 |
 | [auth.md](auth.md) | JWT、USER/ADMIN 角色与 Actuator 授权 |
 
+## 版本演进
+
+| 文档 | 内容 |
+|---|---|
+| [seckill-evolution.md](seckill-evolution.md) | 秒杀链路 V1 → V2 → DCL 的版本演进与替换原因 |
+
 ## 历史归档
 
 历史文档只用于理解演进和设计取舍，**不代表当前实现**：
 
 | 文档 | 内容 |
 |---|---|
-| [history/versions.md](history/versions.md) | V1 → V2 → DCL 的版本演进与替换原因 |
 | [history/initial-design.md](history/initial-design.md) | 初始系统设计文档（含未来微服务规划） |
 | [history/implementation-plan.md](history/implementation-plan.md) | 初始实施排期 |
 | [history/scheme-a.md](history/scheme-a.md) | 方案 A：无 requestId 的状态机版本 |

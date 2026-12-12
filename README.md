@@ -345,4 +345,5 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - `docs/close.md`（延迟关单、活动取消与库存回收）
 - `docs/operations.md`（Job 调度、监控告警、交易/库存对账）
 - `docs/auth.md`（JWT、角色与 Actuator 授权）
-- `docs/history/`（V1/V2、方案 A、初始设计与排期，仅历史参考）
+- `docs/seckill-evolution.md`（秒杀链路 V1 → V2 → DCL 演进）
+- `docs/history/`（方案 A、初始设计与排期，仅历史参考）

@@ -3,9 +3,19 @@
 > 状态：当前实现
 > 最后更新：2026-12-12
 > 关联代码：`mall-domain-seckill`、`mall-seckill-consumer`、`mall-job`
-> 关联文档：[architecture.md](architecture.md)、[close.md](close.md)、[history/versions.md](history/versions.md)
+> 关联文档：[architecture.md](architecture.md)、[close.md](close.md)、[seckill-evolution.md](seckill-evolution.md)
 
 DCL（Double-Check Locking）版是对方案 A 的收敛：保留用户+SKU 锁和 processed Set，去掉 MQ 重试/自动回滚，改用 `seckill_attempt` 唯一键 + 恢复 Job 做有界收敛。
+
+## 版本演进
+
+| 代际 | 核心 | 为什么替换 |
+|---|---|---|
+| V1 | 客户端 `requestId` + 永久唯一键 + 发送失败回滚 | 幂等权在客户端；ACK 超时可能已投递；取消后不能重抢 |
+| V2 | 服务端 `attempt` + 状态机 + pending；发送失败保持 PENDING | 能区分新旧尝试；允许取消重抢；减少重复 DB 事务 |
+| 当前 DCL | `seckill_attempt` 唯一键仲裁 + 恢复 Job；无 MQ 重试/自动回滚 | 解决 commit 未知和消费者/Job 竞态；失败路径可证明、收敛有界 |
+
+完整原因和取舍见 [seckill-evolution.md](seckill-evolution.md)。
 
 ---
 
@@ -239,7 +249,7 @@ seckill:
 - 当前架构与核心不变量：[architecture.md](architecture.md)
 - 关单、DLQ、活动回收：[close.md](close.md)
 - 普通下单与库存划拨：[trade.md](trade.md)
-- 版本演进（V1 → V2 → DCL）：[history/versions.md](history/versions.md)
+- 版本演进（V1 → V2 → DCL）：[seckill-evolution.md](seckill-evolution.md)
 
 ---
 

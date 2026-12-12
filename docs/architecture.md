@@ -99,7 +99,7 @@ stock/state/processed/pending 共用 `{aid:skuId}` 同槽，保证 Lua 多 key �
 | 延迟关单/回收 | [close.md](close.md) |
 | Job/监控/交易对账 | [operations.md](operations.md) |
 | 鉴权 | [auth.md](auth.md) |
-| 版本演进 | [history/versions.md](history/versions.md) |
+| 版本演进 | [seckill-evolution.md](seckill-evolution.md) |
 
 ## 6. 已知边界
 

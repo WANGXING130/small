@@ -1,6 +1,6 @@
-# V1 → V2 → DCL 版本演进
+# 秒杀链路版本演进：V1 → V2 → DCL
 
-> 历史总结，仅用于理解设计取舍。当前实现见 [../seckill.md](../seckill.md)。
+> 版本演进入口，帮助理解设计取舍；当前实现见 [seckill.md](seckill.md)。
 
 ## V1：客户端 requestId 方案
 
@@ -60,4 +60,4 @@ V2 → DCL 的原因：
 - 补偿、重试、自动回滚失败路径太多，难以证明；
 - 接受“有界收敛 + 用户重试”，换取更少分支和更可运维的系统。
 
-详细当前实现见 [../seckill.md](../seckill.md)、[../close.md](../close.md)。
+详细当前实现见 [seckill.md](seckill.md)、[close.md](close.md)。

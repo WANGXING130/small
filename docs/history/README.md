@@ -1,13 +1,12 @@
 # 历史文档
 
 > 这里的设计、排期和验证材料记录的是当时方案，**不代表当前实现**。
-> 当前实现从 [../README.md](../README.md) 进入；版本演进见 [versions.md](versions.md)。
+> 当前实现从 [../README.md](../README.md) 进入；版本演进见 [../seckill-evolution.md](../seckill-evolution.md)。
 
 ## 文件
 
 | 文件 | 说明 |
 |---|---|
-| `versions.md` | V1 → V2 → 当前 DCL 的演进总结 |
 | `initial-design.md` | 初始系统设计文档（含未来微服务/技术选型） |
 | `implementation-plan.md` | 初始实施排期与阶段计划 |
 | `scheme-a.md` | 方案 A：无 requestId 的状态机版本 |
