@@ -42,5 +42,5 @@ public interface SeckillAttemptMapper {
 
     int deleteOlderThan(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
 
-    List<String> schemaProbe();
+    List<SeckillAttempt> schemaProbe();
 }

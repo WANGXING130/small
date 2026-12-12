@@ -44,7 +44,7 @@ public class SeckillOrderTxService {
 
 
     /**
-     * 语句级超时：JdbcTemplate 会按剩余事务时间设置 queryTimeout。
+     * 语句级超时：MyBatis 复用的 JDBC Statement 会按剩余事务时间设置 queryTimeout。
      * 单体阶段不把 innodb_lock_wait_timeout 设成全局默认，避免误伤关单/支付/对账；
      * 拆出秒杀服务后，由秒杀自己的 DataSource 设置 3s。正确性由 attempt 唯一键兜底。
      */

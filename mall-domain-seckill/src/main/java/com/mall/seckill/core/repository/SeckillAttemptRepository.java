@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * attempt 抢占表仓储：对外保留原 JdbcTemplate 仓储的 API，内部委托 MyBatis mapper。
+ * attempt 抢占表仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
  */
 @Repository
 @RequiredArgsConstructor

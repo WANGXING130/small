@@ -75,9 +75,10 @@
         ]]>
     </delete>
 
-    <select id="schemaProbe" resultType="java.lang.String">
+    <select id="schemaProbe" resultType="com.mall.seckill.core.entity.SeckillAttempt">
         <![CDATA[
-        SELECT attempt_id FROM seckill_attempt LIMIT 1
+        SELECT attempt_id, activity_id, sku_id, user_id, status, order_no, created_at
+        FROM seckill_attempt LIMIT 1
         ]]>
     </select>
 </mapper>

@@ -6,7 +6,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
 /**
- * 关单死信仓储：对外保留原 JdbcTemplate 仓储的 API，内部委托 MyBatis mapper。
+ * 关单死信仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
  */
 @Repository
 @RequiredArgsConstructor

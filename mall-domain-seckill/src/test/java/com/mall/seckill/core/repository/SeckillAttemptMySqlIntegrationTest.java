@@ -19,6 +19,8 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -35,6 +37,7 @@ class SeckillAttemptMySqlIntegrationTest {
 
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
+            .withCommand("--innodb-lock-wait-timeout=1")
             .withDatabaseName("seckill_test")
             .withUsername("test")
             .withPassword("test");
@@ -134,6 +137,40 @@ class SeckillAttemptMySqlIntegrationTest {
         assertThat(attemptRepository.findByAttemptId("ended-att")).isEmpty();
         assertThat(attemptRepository.findByAttemptId("late-att")).isPresent();
         assertThat(attemptRepository.findByAttemptId("active-att")).isPresent();
+    }
+
+    @Test
+    void shouldDetectMissingColumnInSchemaProbe() {
+        try {
+            jdbc.execute("ALTER TABLE seckill_attempt DROP COLUMN order_no");
+            assertThat(attemptRepository.schemaReady()).isFalse();
+        } finally {
+            jdbc.execute("ALTER TABLE seckill_attempt ADD COLUMN order_no VARCHAR(32) NULL "
+                    + "AFTER status");
+        }
+        assertThat(attemptRepository.schemaReady()).isTrue();
+    }
+
+    @Test
+    void shouldTranslateLockWaitTimeoutAtMapperLevel() throws Exception {
+        jdbc.update("DELETE FROM seckill_attempt");
+        jdbc.update("INSERT INTO seckill_attempt(attempt_id, activity_id, sku_id, user_id, status) "
+                + "VALUES ('locked-att', 1001, 2001, 9, 1)");
+
+        try (Connection locker = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            locker.setAutoCommit(false);
+            try (var statement = locker.createStatement()) {
+                statement.execute("SELECT attempt_id FROM seckill_attempt "
+                        + "WHERE attempt_id = 'locked-att' FOR UPDATE");
+            }
+            try {
+                assertThatThrownBy(() -> attemptRepository.deleteByAttemptIds(List.of("locked-att")))
+                        .isInstanceOf(org.springframework.dao.CannotAcquireLockException.class);
+            } finally {
+                locker.rollback();
+            }
+        }
     }
 
     @Test

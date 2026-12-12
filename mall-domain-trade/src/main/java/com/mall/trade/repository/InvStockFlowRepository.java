@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 /**
- * 普通库存流水仓储：对外保留原 JdbcTemplate 仓储的 API，内部委托 MyBatis mapper。
+ * 普通库存流水仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
  */
 @Repository
 @RequiredArgsConstructor
