@@ -7,17 +7,17 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 普通订单的支付端口实现；支付域只依赖 {@link PayableOrderPort}，不直接访问 trade.repository。
  */
 @Service
+@RequiredArgsConstructor
 public class NormalOrderPaymentAdapter implements PayableOrderPort {
 
     private final NormalOrderRepository orderRepository;
 
-    public NormalOrderPaymentAdapter(NormalOrderRepository orderRepository) {
-        this.orderRepository = orderRepository;
-    }
+
 
     @Override
     public int bizType() {

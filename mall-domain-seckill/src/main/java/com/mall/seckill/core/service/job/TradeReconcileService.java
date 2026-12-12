@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 交易/库存对账（只报告）：
  * - Redis 秒杀库存为负或大于 DB 库存；
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * - 只处理最近活动，单轮有上限，避免全量扫描。
  */
 @Service
+@RequiredArgsConstructor
 public class TradeReconcileService {
 
     private static final Logger log = LoggerFactory.getLogger(TradeReconcileService.class);
@@ -44,21 +46,7 @@ public class TradeReconcileService {
     private final SeckillKeyBuilder keys;
     private final SeckillProperties properties;
 
-    public TradeReconcileService(SeckillActivityRepository activityRepository,
-                                 SeckillSkuRepository skuRepository,
-                                 SeckillStockRepository stockRepository,
-                                 SeckillStateStore stateStore,
-                                 StringRedisTemplate redis,
-                                 SeckillKeyBuilder keys,
-                                 SeckillProperties properties) {
-        this.activityRepository = activityRepository;
-        this.skuRepository = skuRepository;
-        this.stockRepository = stockRepository;
-        this.stateStore = stateStore;
-        this.redis = redis;
-        this.keys = keys;
-        this.properties = properties;
-    }
+
 
     public TradeReconcileResult reconcile(int activityLimit) {
         LocalDateTime now = LocalDateTime.now();

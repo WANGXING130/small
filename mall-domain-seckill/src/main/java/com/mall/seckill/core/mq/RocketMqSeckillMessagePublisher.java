@@ -17,11 +17,13 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 
+import lombok.RequiredArgsConstructor;
 /**
  * RocketMQ 生产者实现，由 seckill.mq.enabled=true 启用。
  */
 @Component
 @ConditionalOnProperty(prefix = "seckill.mq", name = "enabled", havingValue = "true")
+@RequiredArgsConstructor
 public class RocketMqSeckillMessagePublisher
         implements SeckillMessagePublisher, InitializingBean, DisposableBean {
 
@@ -29,10 +31,7 @@ public class RocketMqSeckillMessagePublisher
     private final SeckillMessageCodec codec;
     private volatile DefaultMQProducer producer;
 
-    public RocketMqSeckillMessagePublisher(SeckillProperties properties, SeckillMessageCodec codec) {
-        this.properties = properties;
-        this.codec = codec;
-    }
+
 
     @Override
     public void afterPropertiesSet() throws MQClientException {

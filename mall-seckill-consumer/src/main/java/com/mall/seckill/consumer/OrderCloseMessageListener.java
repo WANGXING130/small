@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 延迟关单消费者：
  * - CLOSED/SKIPPED：ACK；
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
  * - RETRY/异常：RECONSUME_LATER，超限进 DLQ。
  */
 @Component
+@RequiredArgsConstructor
 public class OrderCloseMessageListener {
 
     private static final Logger log = LoggerFactory.getLogger(OrderCloseMessageListener.class);
@@ -24,13 +26,7 @@ public class OrderCloseMessageListener {
     private final OrderCloseMessagePublisher publisher;
     private final MeterRegistry meterRegistry;
 
-    public OrderCloseMessageListener(OrderCloseService closeService,
-                                     OrderCloseMessagePublisher publisher,
-                                     MeterRegistry meterRegistry) {
-        this.closeService = closeService;
-        this.publisher = publisher;
-        this.meterRegistry = meterRegistry;
-    }
+
 
     public ConsumeConcurrentlyStatus handle(int bizType, String orderNo) {
         try {

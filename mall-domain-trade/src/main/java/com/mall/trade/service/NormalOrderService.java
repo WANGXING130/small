@@ -32,10 +32,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 普通下单：低并发，本地事务 + 条件扣减；订单与库存同库。
  */
 @Service
+@RequiredArgsConstructor
 public class NormalOrderService {
 
     private final ProductSkuRepository productSkuRepository;
@@ -46,21 +48,7 @@ public class NormalOrderService {
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionOperations transactionOperations;
 
-    public NormalOrderService(ProductSkuRepository productSkuRepository,
-                              InventoryStockService inventoryStockService,
-                              NormalOrderRepository orderRepository,
-                              TradeOrderNoGenerator orderNoGenerator,
-                              OrderProperties orderProperties,
-                              ApplicationEventPublisher eventPublisher,
-                              TransactionOperations transactionOperations) {
-        this.productSkuRepository = productSkuRepository;
-        this.inventoryStockService = inventoryStockService;
-        this.orderRepository = orderRepository;
-        this.orderNoGenerator = orderNoGenerator;
-        this.orderProperties = orderProperties;
-        this.eventPublisher = eventPublisher;
-        this.transactionOperations = transactionOperations;
-    }
+
 
     public NormalOrderResponse create(long userId, CreateNormalOrderRequest request) {
         String clientRequestId = normalizeClientRequestId(request.clientRequestId());

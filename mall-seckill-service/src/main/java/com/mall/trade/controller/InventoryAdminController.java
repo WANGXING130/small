@@ -15,15 +15,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/v1/admin/inventory")
+@RequiredArgsConstructor
 public class InventoryAdminController {
 
     private final InventoryStockService inventoryStockService;
 
-    public InventoryAdminController(InventoryStockService inventoryStockService) {
-        this.inventoryStockService = inventoryStockService;
-    }
+
 
     @PostMapping("/stocks")
     public Result<InventoryStockResponse> seed(@Valid @RequestBody InventorySeedRequest request) {

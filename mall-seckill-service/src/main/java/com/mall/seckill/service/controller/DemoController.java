@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 仅 local profile 启用的演示入口：初始化普通库存，再创建并预热一个 100 库存的秒杀活动。
  * 挂在 /api/v1/admin/** 下，需要 ADMIN token。
@@ -24,19 +25,14 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/admin/seckill")
 @Profile("local")
+@RequiredArgsConstructor
 public class DemoController {
 
     private final SeckillActivityAdminService adminService;
     private final SeckillPreheatService preheatService;
     private final InventoryStockService inventoryStockService;
 
-    public DemoController(SeckillActivityAdminService adminService,
-                          SeckillPreheatService preheatService,
-                          InventoryStockService inventoryStockService) {
-        this.adminService = adminService;
-        this.preheatService = preheatService;
-        this.inventoryStockService = inventoryStockService;
-    }
+
 
     @PostMapping("/demo-setup")
     public Result<Map<String, Object>> demoSetup() {

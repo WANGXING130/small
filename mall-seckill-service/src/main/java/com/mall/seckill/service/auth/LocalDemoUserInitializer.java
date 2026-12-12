@@ -10,6 +10,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 仅 local profile：在 Flyway 执行后按需创建演示账号。
  *
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Profile("local")
+@RequiredArgsConstructor
 public class LocalDemoUserInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(LocalDemoUserInitializer.class);
@@ -25,11 +27,7 @@ public class LocalDemoUserInitializer implements ApplicationRunner {
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public LocalDemoUserInitializer(AppUserRepository userRepository,
-                                    PasswordEncoder passwordEncoder) {
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
-    }
+
 
     @Override
     public void run(ApplicationArguments args) {

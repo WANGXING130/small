@@ -13,21 +13,19 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 管理端接口。由 SecurityConfig 统一要求 ADMIN 角色。
  */
 @RestController
 @RequestMapping("/api/v1/admin/seckill")
+@RequiredArgsConstructor
 public class SeckillAdminController {
 
     private final SeckillActivityAdminService adminService;
     private final SeckillPreheatService preheatService;
 
-    public SeckillAdminController(SeckillActivityAdminService adminService,
-                                  SeckillPreheatService preheatService) {
-        this.adminService = adminService;
-        this.preheatService = preheatService;
-    }
+
 
     @PostMapping("/activities")
     public Result<ActivityCreateResponse> createActivity(@Valid @RequestBody ActivityCreateRequest request) {

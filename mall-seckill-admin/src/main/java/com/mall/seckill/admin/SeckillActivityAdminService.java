@@ -22,10 +22,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 管理端活动创建：活动 + SKU + 库存。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillActivityAdminService {
 
     private final SeckillActivityRepository activityRepository;
@@ -37,23 +39,7 @@ public class SeckillActivityAdminService {
     private final ProductSkuService productSkuService;
     private final SeckillStockRecycleService stockRecycleService;
 
-    public SeckillActivityAdminService(SeckillActivityRepository activityRepository,
-                                       SeckillSkuRepository skuRepository,
-                                       SeckillStockRepository stockRepository,
-                                       OrderProperties orderProperties,
-                                       SeckillProperties seckillProperties,
-                                       InventoryStockService inventoryStockService,
-                                       ProductSkuService productSkuService,
-                                       SeckillStockRecycleService stockRecycleService) {
-        this.activityRepository = activityRepository;
-        this.skuRepository = skuRepository;
-        this.stockRepository = stockRepository;
-        this.orderProperties = orderProperties;
-        this.seckillProperties = seckillProperties;
-        this.inventoryStockService = inventoryStockService;
-        this.productSkuService = productSkuService;
-        this.stockRecycleService = stockRecycleService;
-    }
+
 
     @Transactional
     public long create(ActivityCreateRequest request) {

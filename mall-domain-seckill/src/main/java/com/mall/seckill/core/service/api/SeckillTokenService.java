@@ -16,10 +16,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.HexFormat;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 动态令牌：活动开始前短时下发，绑定用户 + SKU，防脚本提前刷单。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillTokenService {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
@@ -29,15 +31,7 @@ public class SeckillTokenService {
     private final SeckillProperties properties;
     private final Clock clock;
 
-    public SeckillTokenService(StringRedisTemplate redis,
-                               SeckillKeyBuilder keys,
-                               SeckillProperties properties,
-                               Clock clock) {
-        this.redis = redis;
-        this.keys = keys;
-        this.properties = properties;
-        this.clock = clock;
-    }
+
 
     public TokenResponse issue(long userId, long activityId, long skuId) {
         long ttlSeconds = properties.getToken().getTtlSeconds();

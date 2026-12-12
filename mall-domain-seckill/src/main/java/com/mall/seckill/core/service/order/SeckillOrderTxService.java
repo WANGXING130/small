@@ -24,10 +24,12 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 秒杀建单事务：DB 条件扣减 + 建单 + 流水，必须在同一本地事务内完成。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillOrderTxService {
 
     private final SeckillActivityRepository activityRepository;
@@ -39,23 +41,7 @@ public class SeckillOrderTxService {
     private final SeckillAttemptClaimService attemptClaimService;
     private final ApplicationEventPublisher eventPublisher;
 
-    public SeckillOrderTxService(SeckillActivityRepository activityRepository,
-                                 SeckillSkuRepository skuRepository,
-                                 SeckillStockRepository stockRepository,
-                                 SeckillOrderRepository orderRepository,
-                                 StockFlowRepository flowRepository,
-                                 OrderProperties orderProperties,
-                                 SeckillAttemptClaimService attemptClaimService,
-                                 ApplicationEventPublisher eventPublisher) {
-        this.activityRepository = activityRepository;
-        this.skuRepository = skuRepository;
-        this.stockRepository = stockRepository;
-        this.orderRepository = orderRepository;
-        this.flowRepository = flowRepository;
-        this.orderProperties = orderProperties;
-        this.attemptClaimService = attemptClaimService;
-        this.eventPublisher = eventPublisher;
-    }
+
 
     /**
      * 语句级超时：JdbcTemplate 会按剩余事务时间设置 queryTimeout。

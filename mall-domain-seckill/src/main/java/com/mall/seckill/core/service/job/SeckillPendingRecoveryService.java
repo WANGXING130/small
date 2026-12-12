@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
+import lombok.RequiredArgsConstructor;
 /**
  * pending 超时恢复 Job：
  * - 以数据库订单和 attempt 表为事实，修复 Redis 与 DB 之间的漂移；
@@ -40,6 +41,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 否则 Job 可能抢在消费者事务提交前写入 FAILED，把本来能成功的单判失败。</p>
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillPendingRecoveryService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillPendingRecoveryService.class);
@@ -56,27 +58,7 @@ public class SeckillPendingRecoveryService {
     private final SeckillProperties properties;
     private final SeckillAttemptClaimService attemptClaimService;
 
-    public SeckillPendingRecoveryService(StringRedisTemplate redis,
-                                         SeckillKeyBuilder keys,
-                                         SeckillStateStore stateStore,
-                                         SeckillLuaExecutor luaExecutor,
-                                         SeckillOrderRepository orderRepository,
-                                         SeckillActivityRepository activityRepository,
-                                         SeckillSkuRepository skuRepository,
-                                         RedisDistributedLock lock,
-                                         SeckillProperties properties,
-                                         SeckillAttemptClaimService attemptClaimService) {
-        this.redis = redis;
-        this.keys = keys;
-        this.stateStore = stateStore;
-        this.luaExecutor = luaExecutor;
-        this.orderRepository = orderRepository;
-        this.activityRepository = activityRepository;
-        this.skuRepository = skuRepository;
-        this.lock = lock;
-        this.properties = properties;
-        this.attemptClaimService = attemptClaimService;
-    }
+
 
     public int recover(int limit) {
         if (limit <= 0) {

@@ -8,23 +8,19 @@ import com.mall.seckill.core.repository.StockFlowRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 超时关单事务：状态 CAS + DB 库存回补 + 流水。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillCancelTxService {
 
     private final SeckillOrderRepository orderRepository;
     private final SeckillStockRepository stockRepository;
     private final StockFlowRepository flowRepository;
 
-    public SeckillCancelTxService(SeckillOrderRepository orderRepository,
-                                  SeckillStockRepository stockRepository,
-                                  StockFlowRepository flowRepository) {
-        this.orderRepository = orderRepository;
-        this.stockRepository = stockRepository;
-        this.flowRepository = flowRepository;
-    }
+
 
     @Transactional
     public boolean cancel(ExpiredOrder order) {

@@ -8,7 +8,9 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class InvStockRepository {
 
     private static final RowMapper<InvStock> MAPPER = (rs, rowNum) -> new InvStock(
@@ -18,9 +20,7 @@ public class InvStockRepository {
 
     private final JdbcTemplate jdbc;
 
-    public InvStockRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * 仅初始化/显式重置时使用；不重置 locked_stock，避免掩盖在途占用。

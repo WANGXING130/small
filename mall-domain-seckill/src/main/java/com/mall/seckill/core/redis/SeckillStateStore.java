@@ -6,19 +6,18 @@ import org.springframework.stereotype.Component;
 
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * DCL 版状态与 processed Set 读取。
  */
 @Component
+@RequiredArgsConstructor
 public class SeckillStateStore {
 
     private final StringRedisTemplate redis;
     private final SeckillKeyBuilder keys;
 
-    public SeckillStateStore(StringRedisTemplate redis, SeckillKeyBuilder keys) {
-        this.redis = redis;
-        this.keys = keys;
-    }
+
 
     public Optional<StateSnapshot> get(long activityId, long skuId, long userId) {
         Object raw = redis.opsForHash().get(keys.stateKey(activityId, skuId), String.valueOf(userId));

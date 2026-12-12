@@ -10,23 +10,19 @@ import com.mall.trade.repository.StockAllocationRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 普通库存侧的秒杀划拨回补实现。
  */
 @Service
+@RequiredArgsConstructor
 public class InventoryAllocationService implements InventoryAllocationPort {
 
     private final InvStockRepository stockRepository;
     private final InvStockFlowRepository flowRepository;
     private final StockAllocationRepository allocationRepository;
 
-    public InventoryAllocationService(InvStockRepository stockRepository,
-                                      InvStockFlowRepository flowRepository,
-                                      StockAllocationRepository allocationRepository) {
-        this.stockRepository = stockRepository;
-        this.flowRepository = flowRepository;
-        this.allocationRepository = allocationRepository;
-    }
+
 
     @Override
     @Transactional

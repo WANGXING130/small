@@ -8,7 +8,9 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class AppUserRepository {
 
     private static final RowMapper<AppUser> MAPPER = (rs, rowNum) -> new AppUser(
@@ -20,9 +22,7 @@ public class AppUserRepository {
 
     private final JdbcTemplate jdbc;
 
-    public AppUserRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     public Optional<AppUser> findByUsername(String username) {
         List<AppUser> users = jdbc.query(

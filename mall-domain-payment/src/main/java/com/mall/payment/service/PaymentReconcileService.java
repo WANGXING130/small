@@ -9,11 +9,13 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 支付对账：支付记录已支付但业务订单未支付。
  * 只做安全自动修复（订单仍是待支付），其余仅告警。
  */
 @Service
+@RequiredArgsConstructor
 public class PaymentReconcileService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentReconcileService.class);
@@ -21,11 +23,7 @@ public class PaymentReconcileService {
     private final PayOrderRepository payOrderRepository;
     private final PaymentOrderGateway orderGateway;
 
-    public PaymentReconcileService(PayOrderRepository payOrderRepository,
-                                   PaymentOrderGateway orderGateway) {
-        this.payOrderRepository = payOrderRepository;
-        this.orderGateway = orderGateway;
-    }
+
 
     /**
      * 关闭业务订单已取消/已过期但支付单仍为待支付的记录，避免“僵尸待支付单”。

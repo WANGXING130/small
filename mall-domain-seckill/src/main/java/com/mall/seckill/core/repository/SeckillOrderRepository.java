@@ -12,7 +12,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class SeckillOrderRepository {
 
     private static final RowMapper<SeckillOrder> ORDER_MAPPER = (rs, rowNum) -> new SeckillOrder(
@@ -37,9 +39,7 @@ public class SeckillOrderRepository {
 
     private final JdbcTemplate jdbc;
 
-    public SeckillOrderRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     public void insert(String orderNo, String attemptId, long activityId, long skuId, long userId,
                        int quantity, BigDecimal seckillPrice, BigDecimal payAmount,

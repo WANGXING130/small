@@ -16,11 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Comparator;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 退款库存回补：已支付退款只回补普通库存 inv_stock，不把已售商品放回秒杀池，
  * 也不恢复秒杀购买资格。库存流水唯一键作为重复回补的幂等闸门。
  */
 @Service
+@RequiredArgsConstructor
 public class RefundStockService {
 
     private static final Logger log = LoggerFactory.getLogger(RefundStockService.class);
@@ -34,15 +36,7 @@ public class RefundStockService {
     private final InvStockRepository stockRepository;
     private final InvStockFlowRepository flowRepository;
 
-    public RefundStockService(NormalOrderRepository normalOrderRepository,
-                              SeckillOrderQueryPort seckillOrderQueryPort,
-                              InvStockRepository stockRepository,
-                              InvStockFlowRepository flowRepository) {
-        this.normalOrderRepository = normalOrderRepository;
-        this.seckillOrderQueryPort = seckillOrderQueryPort;
-        this.stockRepository = stockRepository;
-        this.flowRepository = flowRepository;
-    }
+
 
     /**
      * 必须在退款本地事务内调用；订单状态 CAS 1→3 成功后才回补，保证每笔订单最多一次。

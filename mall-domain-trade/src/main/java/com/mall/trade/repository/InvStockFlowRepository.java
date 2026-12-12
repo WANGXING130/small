@@ -3,14 +3,14 @@ package com.mall.trade.repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class InvStockFlowRepository {
 
     private final JdbcTemplate jdbc;
 
-    public InvStockFlowRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * bizType: 1 下单扣减、2 取消回补、3 划拨入、4 划拨出。

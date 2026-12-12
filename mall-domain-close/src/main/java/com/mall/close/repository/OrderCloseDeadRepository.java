@@ -4,14 +4,14 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class OrderCloseDeadRepository {
 
     private final JdbcTemplate jdbc;
 
-    public OrderCloseDeadRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * 死信落库，msgId 唯一，重复投递直接忽略。

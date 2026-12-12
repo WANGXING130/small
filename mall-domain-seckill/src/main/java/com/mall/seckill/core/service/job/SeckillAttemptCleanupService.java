@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * seckill_attempt 清理：
  *
@@ -25,6 +26,7 @@ import java.util.List;
  * <p>孤儿 attempt（活动行已不存在）用 retentionDays 兜底，正常不会出现。</p>
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillAttemptCleanupService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillAttemptCleanupService.class);
@@ -37,13 +39,7 @@ public class SeckillAttemptCleanupService {
     private final SeckillStateStore stateStore;
     private final SeckillProperties properties;
 
-    public SeckillAttemptCleanupService(SeckillAttemptRepository attemptRepository,
-                                        SeckillStateStore stateStore,
-                                        SeckillProperties properties) {
-        this.attemptRepository = attemptRepository;
-        this.stateStore = stateStore;
-        this.properties = properties;
-    }
+
 
     public int cleanup() {
         int batch = Math.max(1, properties.getAttempt().getCleanBatch());

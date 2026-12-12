@@ -21,12 +21,14 @@ import org.springframework.transaction.support.TransactionOperations;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 同步 mock 支付/退款：
  * - 支付 = 订单状态 CAS + 支付记录 CAS，无渠道回调；
  * - 退款 = 支付记录 CAS + 订单状态 CAS + 一条退款记录，无 outbox/重试。
  */
 @Service
+@RequiredArgsConstructor
 public class PaymentService {
 
     private static final int STATUS_PENDING = 0;
@@ -42,23 +44,7 @@ public class PaymentService {
     private final SeckillRefundStateService seckillRefundStateService;
     private final TransactionOperations transactionOperations;
 
-    public PaymentService(PayOrderRepository payOrderRepository,
-                          PayRefundRepository payRefundRepository,
-                          PaymentOrderGateway orderGateway,
-                          PayNoGenerator payNoGenerator,
-                          RefundNoGenerator refundNoGenerator,
-                          RefundStockService refundStockService,
-                          SeckillRefundStateService seckillRefundStateService,
-                          TransactionOperations transactionOperations) {
-        this.payOrderRepository = payOrderRepository;
-        this.payRefundRepository = payRefundRepository;
-        this.orderGateway = orderGateway;
-        this.payNoGenerator = payNoGenerator;
-        this.refundNoGenerator = refundNoGenerator;
-        this.refundStockService = refundStockService;
-        this.seckillRefundStateService = seckillRefundStateService;
-        this.transactionOperations = transactionOperations;
-    }
+
 
     public PaymentResponse create(long userId, CreatePaymentRequest request) {
         // 支付单号在事务外生成，避免持有支付/订单行锁时等待 Redis INCR

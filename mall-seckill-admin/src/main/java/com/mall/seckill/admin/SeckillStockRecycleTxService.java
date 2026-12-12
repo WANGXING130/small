@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 活动结束库存回收：锁定秒杀库存行，剩余库存回补普通库存。
  *
@@ -23,6 +24,7 @@ import java.util.List;
  * 之后再做未支付订单检查；这样检查会基于上锁后的快照，拦住“扫描后、回收前”新创建的订单。
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillStockRecycleTxService {
 
     private final SeckillActivityRepository activityRepository;
@@ -31,17 +33,7 @@ public class SeckillStockRecycleTxService {
     private final StockFlowRepository stockFlowRepository;
     private final InventoryAllocationPort inventoryAllocationPort;
 
-    public SeckillStockRecycleTxService(SeckillActivityRepository activityRepository,
-                                        SeckillStockRepository stockRepository,
-                                        SeckillOrderRepository orderRepository,
-                                        StockFlowRepository stockFlowRepository,
-                                        InventoryAllocationPort inventoryAllocationPort) {
-        this.activityRepository = activityRepository;
-        this.stockRepository = stockRepository;
-        this.orderRepository = orderRepository;
-        this.stockFlowRepository = stockFlowRepository;
-        this.inventoryAllocationPort = inventoryAllocationPort;
-    }
+
 
     /**
      * @return 该活动下需要清理 Redis key 的 skuId；空表示已被其他实例回收，或本轮因未支付订单放弃

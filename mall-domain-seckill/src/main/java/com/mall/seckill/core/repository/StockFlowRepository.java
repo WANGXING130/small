@@ -3,14 +3,14 @@ package com.mall.seckill.core.repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class StockFlowRepository {
 
     private final JdbcTemplate jdbc;
 
-    public StockFlowRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     /**
      * bizType: 1 扣减、2 回补、3 划拨入、4 划拨出、5 对账修复。

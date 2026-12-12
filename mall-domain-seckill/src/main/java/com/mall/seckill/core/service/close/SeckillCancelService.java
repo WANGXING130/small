@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 /**
  * 超时关单：与消费者共用同一把用户+SKU 锁，避免关单与 markSuccess 交叉。
  *
@@ -26,6 +27,7 @@ import java.util.UUID;
  * best-effort 写入；失败只记录日志，由结果查询按 DB 事实兜底并顺手修复 Redis。</p>
  */
 @Service
+@RequiredArgsConstructor
 public class SeckillCancelService {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillCancelService.class);
@@ -38,19 +40,7 @@ public class SeckillCancelService {
     private final RedisDistributedLock lock;
     private final MeterRegistry meterRegistry;
 
-    public SeckillCancelService(SeckillOrderRepository orderRepository,
-                                SeckillCancelTxService cancelTxService,
-                                SeckillLuaExecutor luaExecutor,
-                                SeckillKeyBuilder keys,
-                                RedisDistributedLock lock,
-                                MeterRegistry meterRegistry) {
-        this.orderRepository = orderRepository;
-        this.cancelTxService = cancelTxService;
-        this.luaExecutor = luaExecutor;
-        this.keys = keys;
-        this.lock = lock;
-        this.meterRegistry = meterRegistry;
-    }
+
 
     /**
      * 按单号关闭一笔秒杀订单，供延迟关单消费者使用。

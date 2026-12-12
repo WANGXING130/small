@@ -12,7 +12,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 @Repository
+@RequiredArgsConstructor
 public class NormalOrderRepository {
 
     private static final RowMapper<NormalOrder> ORDER_MAPPER = (rs, rowNum) -> new NormalOrder(
@@ -33,9 +35,7 @@ public class NormalOrderRepository {
 
     private final JdbcTemplate jdbc;
 
-    public NormalOrderRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
+
 
     public void insert(String orderNo, String clientRequestId, long userId, int source,
                        BigDecimal totalAmount, BigDecimal payAmount, int status,

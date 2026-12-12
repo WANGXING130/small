@@ -20,11 +20,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.function.Supplier;
 
+import lombok.RequiredArgsConstructor;
 /**
  * Job 具体动作，供 Spring Scheduling 和 XXL-Job 两种调度方式复用。
  * 所有任务统一上报运行次数、耗时和业务事件指标。
  */
 @Component
+@RequiredArgsConstructor
 public class JobTasks {
 
     private final SeckillCancelService cancelService;
@@ -41,33 +43,7 @@ public class JobTasks {
     private final CloseProperties closeProperties;
     private final MeterRegistry meterRegistry;
 
-    public JobTasks(SeckillCancelService cancelService,
-                    NormalOrderTimeoutService normalOrderTimeoutService,
-                    SeckillStockRecycleService stockRecycleService,
-                    SeckillPendingRecoveryService pendingRecoveryService,
-                    PaymentReconcileService paymentReconcileService,
-                    SeckillRefundStateService seckillRefundStateService,
-                    SeckillAttemptCleanupService attemptCleanupService,
-                    TradeReconcileService tradeReconcileService,
-                    SeckillProperties seckillProperties,
-                    PaymentProperties paymentProperties,
-                    JobProperties jobProperties,
-                    CloseProperties closeProperties,
-                    MeterRegistry meterRegistry) {
-        this.cancelService = cancelService;
-        this.normalOrderTimeoutService = normalOrderTimeoutService;
-        this.stockRecycleService = stockRecycleService;
-        this.pendingRecoveryService = pendingRecoveryService;
-        this.paymentReconcileService = paymentReconcileService;
-        this.seckillRefundStateService = seckillRefundStateService;
-        this.attemptCleanupService = attemptCleanupService;
-        this.tradeReconcileService = tradeReconcileService;
-        this.seckillProperties = seckillProperties;
-        this.paymentProperties = paymentProperties;
-        this.jobProperties = jobProperties;
-        this.closeProperties = closeProperties;
-        this.meterRegistry = meterRegistry;
-    }
+
 
     public int recoverPending() {
         return run("pending-recovery", () -> {
