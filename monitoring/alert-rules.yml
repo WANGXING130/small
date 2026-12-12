@@ -1,0 +1,94 @@
+groups:
+  - name: seckill-mall
+    rules:
+      - alert: SeckillServiceDown
+        expr: up{job=~"seckill-service|mall-job|mall-consumer"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} 不可达"
+          description: "Prometheus 连续 1 分钟无法抓取 {{ $labels.instance }}"
+
+      - alert: SeckillJobFailed
+        expr: increase(seckill_job_runs_total{result="error"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Job {{ $labels.job }} 执行失败"
+          description: "5 分钟内出现失败执行"
+
+      - alert: PaymentReconcileAnomaly
+        expr: increase(seckill_job_events_total{event="payment_anomaly"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "支付对账发现异常"
+          description: "支付单与业务订单状态不一致"
+
+      - alert: TradeReconcileAnomaly
+        expr: increase(seckill_job_events_total{event="trade_anomaly"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "交易/库存对账发现异常"
+          description: "Redis 秒杀库存与 DB 不一致或存在陈旧 PENDING"
+
+      - alert: SeckillRefundStateDead
+        expr: increase(seckill_refund_state_total{result="dead"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "秒杀退款 Redis 状态修复任务进入死信"
+          description: "退款已成功但 Redis 状态无法修复，需要检查 Redis/锁或人工重放"
+
+      - alert: SeckillRefundStateDeadPermanent
+        expr: increase(seckill_refund_state_total{result="dead_permanent"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "秒杀退款状态任务存在永久死信"
+          description: "订单状态或秒杀 state 已永久不匹配，自动重试已停止，需要人工处理"
+
+      - alert: OrderCloseDlq
+        expr: increase(order_close_dlq_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "延迟关单进入死信"
+          description: "关单消息重试耗尽，需要按 orderNo 人工重放"
+
+      - alert: SeckillCancelStateWriteError
+        expr: increase(seckill_cancel_state_write_error_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "秒杀关单 DB 已取消但 Redis 终态写失败"
+          description: "写失败会由结果查询/重复下单按 DB 兜底修复；持续出现时检查 Redis 与锁"
+
+      - alert: OrderCloseMessageError
+        expr: increase(order_close_messages_total{result="ERROR"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "关单消息处理持续异常"
+          description: "关单消费异常持续 5 分钟，检查消费者与数据库状态"
+
+      - alert: HighHttp5xx
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) by (job)
+            / sum(rate(http_server_requests_seconds_count[5m])) by (job) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} 5xx 比例过高"
+          description: "5 分钟 5xx 比例超过 5%"

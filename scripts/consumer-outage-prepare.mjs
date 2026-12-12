@@ -1,21 +1,25 @@
 #!/usr/bin/env node
 /**
  * 消费者停机演练（第一步，方案 A）：
- * 在 consumer 已停止的前提下提交订单，断言状态为 PENDING（消息留在 MQ / 或由补偿重投）。
+ * 在 consumer 已停止的前提下提交订单，断言状态为 PENDING（消息留在 MQ）。
+ * 重启 consumer 后消息会被正常消费；若消息丢失，pending 恢复 Job 会按清单重投。
  *
  * 用法：node scripts/consumer-outage-prepare.mjs [baseUrl]
  * 之后重启 consumer，再执行：
  *   node scripts/wait-result.mjs <activityId> <skuId> <userId>
  */
 
+import { adminBearer, bearer } from './auth.mjs';
+
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
-const skuId = 3005;
+const skuId = 33000000 + Math.floor(Date.now() / 1000) % 1000000;
 const userId = 88;
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
+  const authorization = path.startsWith('/api/v1/admin/') ? adminBearer() : bearer(userId);
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId), ...headers },
+    headers: { 'Content-Type': 'application/json', Authorization: authorization, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -42,6 +46,10 @@ function expectOk(result, step) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
+  expectOk(await request('/api/v1/admin/inventory/stocks', {
+    method: 'POST',
+    body: { skuId, name: `TEST-${skuId}`, price: 19.9, stock: 1000 },
+  }), 'seed inventory');
   const now = new Date();
   const activity = expectOk(await request('/api/v1/admin/seckill/activities', {
     method: 'POST',

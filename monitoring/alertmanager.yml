@@ -1,0 +1,13 @@
+route:
+  receiver: default
+  group_by: ['alertname', 'job']
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 1h
+
+receivers:
+  # 本地占位；生产替换为钉钉/企业微信/邮件/PagerDuty 等 webhook
+  - name: default
+    webhook_configs:
+      - url: http://host.docker.internal:5001/alerts
+        send_resolved: true

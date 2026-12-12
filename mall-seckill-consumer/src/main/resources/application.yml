@@ -2,7 +2,7 @@ spring:
   application:
     name: mall-seckill-consumer
   main:
-    web-application-type: none
+    web-application-type: servlet
   datasource:
     url: jdbc:mysql://localhost:3307/seckill_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
     username: root
@@ -10,6 +10,7 @@ spring:
     hikari:
       maximum-pool-size: 8
       minimum-idle: 2
+      # 必须小于 Redis 锁 TTL，避免等连接时锁已过期
       connection-timeout: 3000
   flyway:
     enabled: false
@@ -27,32 +28,45 @@ seckill:
     topic: SECKILL_ORDER_CREATE
     producer-group: seckill-producer-group
     consumer-group: seckill-order-consumer-group
+  close:
+    mq-enabled: true
+    normal-topic: ORDER_CLOSE_NORMAL
+    seckill-topic: ORDER_CLOSE_SECKILL
+    producer-group: order-close-producer-group
+    normal-consumer-group: order-close-normal-group
+    seckill-consumer-group: order-close-seckill-group
+    dlq-consumer-group: order-close-dlq-group
+    max-reconsume-times: 5
+    fallback-grace-seconds: 60
   order:
     pay-timeout-seconds: 900
-  pending:
-    stale-seconds: 120
-    rollback-seconds: 600
-    scan-batch: 200
-    auto-rollback-enabled: false
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
   state:
     retention-hours: 72
-    processed-set-ttl-hours: 168
   lock:
     enabled: true
-    lease-millis: 5000
-    wait-millis: 200
-    retry-interval-millis: 20
+    lease-millis: 15000
+    redis:
+      host: localhost
+      port: 6380
+      database: 0
+      timeout-millis: 2000
   cancel:
     release-quota: true
+
+server:
+  port: 18082
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
 
 logging:
   level:

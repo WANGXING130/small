@@ -33,6 +33,19 @@ services:
       timeout: 3s
       retries: 20
 
+  # 专用锁 Redis：单节点、不持久化，仅存 seckill:lock:*；不做 HA
+  redis-lock:
+    image: redis:7.2
+    container_name: small-seckill-redis-lock
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   rocketmq-namesrv:
     image: apache/rocketmq:5.3.1
     container_name: small-seckill-rocketmq-namesrv
@@ -79,6 +92,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+
+  # 监控（默认不启动）：
+  # docker compose --profile monitoring up -d prometheus alertmanager
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: small-seckill-prometheus
+    profiles: ["monitoring"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: small-seckill-alertmanager
+    profiles: ["monitoring"]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
 
 volumes:
   seckill-mysql-data:

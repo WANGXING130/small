@@ -33,30 +33,56 @@ seckill:
     topic: SECKILL_ORDER_CREATE
     producer-group: seckill-producer-group
     consumer-group: seckill-order-consumer-group
+  close:
+    mq-enabled: true
+    normal-topic: ORDER_CLOSE_NORMAL
+    seckill-topic: ORDER_CLOSE_SECKILL
+    producer-group: order-close-producer-group
+    normal-consumer-group: order-close-normal-group
+    seckill-consumer-group: order-close-seckill-group
+    dlq-consumer-group: order-close-dlq-group
+    max-reconsume-times: 5
+    fallback-grace-seconds: 60
   order:
     pay-timeout-seconds: 900
-  pending:
-    stale-seconds: 120
-    rollback-seconds: 600
-    scan-batch: 200
-    auto-rollback-enabled: false
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
+  auth:
+    # 非 local 环境必须通过 JWT_SECRET 注入；为空时 JwtService 会启动失败
+    jwt-secret: ${JWT_SECRET:}
+    token-ttl-seconds: 3600
+    # local=true 时 Actuator 匿名开放；非 local 默认仅 ADMIN 可访问
+    actuator-public: false
   state:
     retention-hours: 72
-    processed-set-ttl-hours: 168
   lock:
     enabled: true
-    lease-millis: 5000
-    wait-millis: 200
-    retry-interval-millis: 20
-  job:
-    close-interval-ms: 30000
-    compensation-interval-ms: 60000
-    close-batch: 200
+    lease-millis: 15000
+    redis:
+      host: localhost
+      port: 6380
+      database: 0
+      timeout-millis: 2000
+  pending:
+    timeout-millis: 15000
+    scan-interval-ms: 60000
+    batch: 200
+  attempt:
+    retention-days: 30
+    clean-batch: 5000
+    clean-interval-ms: 600000
+    startup-check: true
   cancel:
     release-quota: true
+  payment:
+    reconcile-interval-ms: 60000
+    reconcile-batch: 200
+    refund-state-interval-ms: 30000
+    refund-state-retry-interval-ms: 300000
+    refund-state-batch: 100
+    refund-state-max-attempts: 5
+    refund-state-backoff-seconds: 30
 
 management:
   endpoints:
@@ -65,7 +91,7 @@ management:
         include: health,info,metrics,prometheus
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
 
 logging:
   level:

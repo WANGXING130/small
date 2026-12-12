@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 秒杀状态机 Lua 基准压测（方案 A）。
+ * DCL 版预占 Lua 基准压测。
  *
  * 单机：
  *   node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --ops 100000
@@ -39,7 +39,7 @@ const stateKey = `bench:state:{${activityId}:${skuId}}`;
 const pendingKey = `bench:pending:{${activityId}:${skuId}}`;
 
 const lua = readFileSync(
-  resolve(__dirname, '..', 'mall-seckill-core', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
+  resolve(__dirname, '..', 'mall-domain-seckill', 'src', 'main', 'resources', 'lua', 'seckill_state_deduct.lua'),
   'utf8');
 
 function createSingleClient() {
@@ -79,14 +79,12 @@ async function main() {
   async function runOne(client, index) {
     const userId = String(1_000_000 + index);
     const attempt = `bench-att-${index}`;
-    const now = String(Date.now());
     if (clusterMode) {
-      // Cluster 下直接 EVAL，由 ioredis 按 key 路由；脚本体每次发送，结果偏保守
       return client.eval(lua, 3, stockKey, stateKey, pendingKey,
-        userId, attempt, now, '3600', '1');
+        userId, attempt, '3600', '1', String(Date.now()));
     }
     return client.evalsha(sha, 3, stockKey, stateKey, pendingKey,
-      userId, attempt, now, '3600', '1');
+      userId, attempt, '3600', '1', String(Date.now()));
   }
 
   await resetKeys(10_000);
@@ -133,10 +131,10 @@ async function main() {
   const percentile = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
   const average = sorted.reduce((sum, value) => sum + value, 0) / sorted.length;
 
-  console.log('================ Lua benchmark (state machine) ================');
+  console.log('================ Lua benchmark (DCL) ================');
   console.log(`mode         : ${clusterMode ? 'redis-cluster' : 'single-node'}`);
   console.log(`target       : ${clusterMode ? clusterSeeds.map((s) => `${s.host}:${s.port}`).join(',') : `${host}:${port}`}`);
-  console.log(`keys         : ${stockKey}, ${stateKey}, ${pendingKey} (tag {${activityId}:${skuId}})${clusterMode ? ', via cluster.eval' : ', via EVALSHA'}`);
+  console.log(`keys         : ${stockKey}, ${stateKey} (tag {${activityId}:${skuId}})${clusterMode ? ', via cluster.eval' : ', via EVALSHA'}`);
   console.log(`ops          : ${ops}`);
   console.log(`concurrency  : ${concurrency}`);
   console.log(`elapsed      : ${elapsedMs.toFixed(0)} ms`);
@@ -148,7 +146,7 @@ async function main() {
   console.log(`latency max  : ${sorted[sorted.length - 1].toFixed(3)} ms`);
   console.log(`sold out     : ${soldOutCount}`);
   console.log(`failures     : ${failures}`);
-  console.log('===============================================================');
+  console.log('=====================================================');
 
   await primary.del(stockKey);
   await primary.del(stateKey);

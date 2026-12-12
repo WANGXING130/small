@@ -7,14 +7,17 @@
  * 用法：node scripts/same-user-test.mjs [baseUrl]
  */
 
+import { adminBearer, bearer } from './auth.mjs';
+
 const baseUrl = process.argv[2] || process.env.BASE_URL || 'http://localhost:8080';
-const skuId = 3002;
+const skuId = 32000000 + Math.floor(Date.now() / 1000) % 1000000;
 const userId = 42;
 
 async function request(path, { method = 'GET', body, headers = {} } = {}) {
+  const authorization = path.startsWith('/api/v1/admin/') ? adminBearer() : bearer(userId);
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId), ...headers },
+    headers: { 'Content-Type': 'application/json', Authorization: authorization, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -55,6 +58,10 @@ async function waitResult(activityId, timeoutMs = 30000) {
 }
 
 async function main() {
+  expectOk(await request('/api/v1/admin/inventory/stocks', {
+    method: 'POST',
+    body: { skuId, name: `TEST-${skuId}`, price: 19.9, stock: 1000 },
+  }), 'seed inventory');
   const now = new Date();
   const created = expectOk(await request('/api/v1/admin/seckill/activities', {
     method: 'POST',

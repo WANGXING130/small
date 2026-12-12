@@ -2,7 +2,7 @@ spring:
   application:
     name: mall-job
   main:
-    web-application-type: none
+    web-application-type: servlet
   datasource:
     url: jdbc:mysql://localhost:3307/seckill_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
     username: root
@@ -10,7 +10,17 @@ spring:
     hikari:
       maximum-pool-size: 8
       minimum-idle: 2
+      # 必须小于 Redis 锁 TTL，避免等连接时锁已过期
       connection-timeout: 3000
+  task:
+    scheduling:
+      pool:
+        # 小于 Hikari maximum-pool-size=8，给连接池留余量
+        size: 4
+      thread-name-prefix: mall-job-
+      shutdown:
+        await-termination: true
+        await-termination-period: 30s
   flyway:
     enabled: false
   data:
@@ -27,36 +37,82 @@ seckill:
     topic: SECKILL_ORDER_CREATE
     producer-group: seckill-job-producer-group
     consumer-group: seckill-order-consumer-group
+  close:
+    mq-enabled: true
+    normal-topic: ORDER_CLOSE_NORMAL
+    seckill-topic: ORDER_CLOSE_SECKILL
+    producer-group: order-close-producer-group
+    normal-consumer-group: order-close-normal-group
+    seckill-consumer-group: order-close-seckill-group
+    dlq-consumer-group: order-close-dlq-group
+    max-reconsume-times: 5
+    fallback-grace-seconds: 60
   order:
     pay-timeout-seconds: 900
-  pending:
-    stale-seconds: 120
-    rollback-seconds: 600
-    scan-batch: 200
-    auto-rollback-enabled: false
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
   state:
     retention-hours: 72
-    processed-set-ttl-hours: 168
   lock:
     enabled: true
-    lease-millis: 5000
-    wait-millis: 200
-    retry-interval-millis: 20
+    lease-millis: 15000
+    redis:
+      host: localhost
+      port: 6380
+      database: 0
+      timeout-millis: 2000
   job:
-    close-interval-ms: 30000
-    compensation-interval-ms: 60000
+    mode: scheduling
+    xxl:
+      admin-addresses: ""
+      access-token: ""
+      appname: mall-job-executor
+      address: ""
+      ip: ""
+      port: 9999
+      log-path: ./logs/xxl-job
+      log-retention-days: 30
+    close-interval-ms: 300000
     close-batch: 200
+    normal-close-interval-ms: 300000
+    normal-close-batch: 200
+    recycle-interval-ms: 60000
+    recycle-batch: 50
+    recycle-grace-seconds: 1800
+    trade-reconcile-interval-ms: 60000
+    trade-reconcile-batch: 50
+  pending:
+    timeout-millis: 15000
+    scan-interval-ms: 60000
+    batch: 200
+  attempt:
+    retention-days: 30
+    clean-batch: 5000
+    clean-interval-ms: 600000
+    startup-check: true
   cancel:
     release-quota: true
+  payment:
+    reconcile-interval-ms: 60000
+    reconcile-batch: 200
+    refund-state-interval-ms: 30000
+    refund-state-retry-interval-ms: 300000
+    refund-state-batch: 100
+    refund-state-max-attempts: 5
+    refund-state-backoff-seconds: 30
+
+server:
+  port: 18081
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
 
 logging:
   level:

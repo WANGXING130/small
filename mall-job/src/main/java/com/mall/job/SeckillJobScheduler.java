@@ -1,54 +1,137 @@
 package com.mall.job;
 
-import com.mall.seckill.core.properties.SeckillProperties;
-import com.mall.seckill.core.service.SeckillCancelService;
-import com.mall.seckill.core.service.SeckillPendingCompensationService;
+import com.mall.payment.entity.PaymentReconcileResult;
+import com.mall.seckill.core.entity.TradeReconcileResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 本地调度实现。生产环境应替换为 XXL-Job 分片任务并加分布式锁。
+ * 本地/单实例调度模式（seckill.job.mode=scheduling，默认）。
+ * 生产使用 XXL-Job 时切到 mode=xxl，由 SeckillJobHandlers 接管。
  */
 @Component
+@ConditionalOnProperty(prefix = "seckill.job", name = "mode",
+        havingValue = "scheduling", matchIfMissing = true)
 public class SeckillJobScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillJobScheduler.class);
 
-    private final SeckillCancelService cancelService;
-    private final SeckillPendingCompensationService compensationService;
-    private final SeckillProperties properties;
+    private final JobTasks tasks;
 
-    public SeckillJobScheduler(SeckillCancelService cancelService,
-                               SeckillPendingCompensationService compensationService,
-                               SeckillProperties properties) {
-        this.cancelService = cancelService;
-        this.compensationService = compensationService;
-        this.properties = properties;
+    public SeckillJobScheduler(JobTasks tasks) {
+        this.tasks = tasks;
     }
 
-    @Scheduled(fixedDelayString = "${seckill.job.close-interval-ms:30000}")
-    public void closeExpiredOrders() {
+    @Scheduled(fixedDelayString = "${seckill.pending.scan-interval-ms:30000}")
+    public void recoverPendingReservations() {
         try {
-            int count = cancelService.cancelExpired(properties.getJob().getCloseBatch());
+            int count = tasks.recoverPending();
             if (count > 0) {
-                log.info("close expired orders finished, cancelled={}", count);
+                log.info("recover pending seckill reservations finished, handled={}", count);
             }
         } catch (Exception e) {
-            log.error("close expired orders job failed", e);
+            log.error("recover pending seckill reservations job failed", e);
         }
     }
 
-    @Scheduled(fixedDelayString = "${seckill.job.compensation-interval-ms:60000}")
-    public void compensatePending() {
+    @Scheduled(fixedDelayString = "${seckill.attempt.clean-interval-ms:3600000}")
+    public void cleanupSeckillAttempts() {
         try {
-            int count = compensationService.compensate();
+            int count = tasks.cleanupSeckillAttempts();
             if (count > 0) {
-                log.info("pending compensation finished, processed={}", count);
+                log.info("seckill attempt cleanup finished, deleted={}", count);
             }
         } catch (Exception e) {
-            log.error("pending compensation job failed", e);
+            log.error("seckill attempt cleanup job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.payment.reconcile-interval-ms:60000}")
+    public void reconcilePayments() {
+        try {
+            PaymentReconcileResult result = tasks.reconcilePayments();
+            if (result.anomalies() > 0) {
+                log.warn("payment reconcile finished: anomalies={}, fixed={}, needsRefund={}",
+                        result.anomalies(), result.fixed(), result.needsRefund());
+            }
+        } catch (Exception e) {
+            log.error("payment reconcile job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.payment.refund-state-interval-ms:30000}")
+    public void processSeckillRefundStates() {
+        try {
+            int count = tasks.processSeckillRefundStates();
+            if (count > 0) {
+                log.info("seckill refund state tasks finished, success={}", count);
+            }
+        } catch (Exception e) {
+            log.error("seckill refund state job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.payment.refund-state-retry-interval-ms:300000}")
+    public void retryDeadSeckillRefundStates() {
+        try {
+            int count = tasks.retryDeadSeckillRefundStates();
+            if (count > 0) {
+                log.info("dead seckill refund state retry finished, success={}", count);
+            }
+        } catch (Exception e) {
+            log.error("dead seckill refund state retry job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.job.trade-reconcile-interval-ms:60000}")
+    public void reconcileTradeState() {
+        try {
+            TradeReconcileResult result = tasks.reconcileTrade();
+            if (result.anomalies() > 0) {
+                log.warn("trade reconcile finished: activities={}, anomalies={}",
+                        result.activities(), result.anomalies());
+            }
+        } catch (Exception e) {
+            log.error("trade reconcile job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.job.close-interval-ms:30000}")
+    public void closeExpiredSeckillOrders() {
+        try {
+            int count = tasks.closeSeckillOrders();
+            if (count > 0) {
+                log.info("close expired seckill orders finished, cancelled={}", count);
+            }
+        } catch (Exception e) {
+            log.error("close expired seckill orders job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.job.normal-close-interval-ms:30000}")
+    public void closeExpiredNormalOrders() {
+        try {
+            int count = tasks.closeNormalOrders();
+            if (count > 0) {
+                log.info("close expired normal orders finished, cancelled={}", count);
+            }
+        } catch (Exception e) {
+            log.error("close expired normal orders job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.job.recycle-interval-ms:60000}")
+    public void recycleEndedActivities() {
+        try {
+            int count = tasks.recycleActivities();
+            if (count > 0) {
+                log.info("recycle ended seckill activities finished, recycled={}", count);
+            }
+        } catch (Exception e) {
+            log.error("recycle ended seckill activities job failed", e);
         }
     }
 }
