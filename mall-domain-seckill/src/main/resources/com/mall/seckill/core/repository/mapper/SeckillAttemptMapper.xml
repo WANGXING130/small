@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.seckill.core.repository.mapper.SeckillAttemptMapper">
+
+    <insert id="insertOrdered">
+        <![CDATA[
+        INSERT INTO seckill_attempt(attempt_id, activity_id, sku_id, user_id, status, order_no)
+        VALUES (#{attemptId}, #{activityId}, #{skuId}, #{userId}, 1, #{orderNo})
+        ]]>
+    </insert>
+
+    <insert id="insertFailed">
+        <![CDATA[
+        INSERT INTO seckill_attempt(attempt_id, activity_id, sku_id, user_id, status)
+        VALUES (#{attemptId}, #{activityId}, #{skuId}, #{userId}, 2)
+        ]]>
+    </insert>
+
+    <select id="findByAttemptId" resultType="com.mall.seckill.core.entity.SeckillAttempt">
+        <![CDATA[
+        SELECT * FROM seckill_attempt WHERE attempt_id = #{attemptId}
+        ]]>
+    </select>
+
+    <select id="findAttemptIdsByActivityEndBefore" resultType="java.lang.String">
+        <![CDATA[
+        SELECT a.attempt_id FROM seckill_attempt a
+        JOIN seckill_activity act ON act.id = a.activity_id
+        WHERE act.end_time < #{cutoff} AND a.created_at < #{cutoff}
+        ORDER BY a.created_at, a.attempt_id LIMIT #{limit}
+        ]]>
+    </select>
+
+    <select id="findAttemptsByActivityEndBefore"
+            resultType="com.mall.seckill.core.entity.SeckillAttempt">
+        <![CDATA[
+        SELECT a.* FROM seckill_attempt a
+        JOIN seckill_activity act ON act.id = a.activity_id
+        WHERE act.end_time < #{cutoff} AND a.created_at < #{cutoff}
+        ORDER BY a.created_at, a.attempt_id LIMIT #{limit}
+        ]]>
+    </select>
+
+    <select id="findOrphanAttemptIdsBefore" resultType="java.lang.String">
+        <![CDATA[
+        SELECT a.attempt_id FROM seckill_attempt a
+        LEFT JOIN seckill_activity act ON act.id = a.activity_id
+        WHERE act.id IS NULL AND a.created_at < #{cutoff}
+        ORDER BY a.created_at, a.attempt_id LIMIT #{limit}
+        ]]>
+    </select>
+
+    <select id="findOrphanAttemptsBefore"
+            resultType="com.mall.seckill.core.entity.SeckillAttempt">
+        <![CDATA[
+        SELECT a.* FROM seckill_attempt a
+        LEFT JOIN seckill_activity act ON act.id = a.activity_id
+        WHERE act.id IS NULL AND a.created_at < #{cutoff}
+        ORDER BY a.created_at, a.attempt_id LIMIT #{limit}
+        ]]>
+    </select>
+
+    <delete id="deleteByAttemptIds">
+        DELETE FROM seckill_attempt WHERE attempt_id IN
+        <foreach collection="attemptIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </delete>
+
+    <delete id="deleteOlderThan">
+        <![CDATA[
+        DELETE FROM seckill_attempt WHERE created_at < #{cutoff}
+        ORDER BY created_at, attempt_id LIMIT #{limit}
+        ]]>
+    </delete>
+
+    <select id="schemaProbe" resultType="com.mall.seckill.core.entity.SeckillAttempt">
+        <![CDATA[
+        SELECT attempt_id, activity_id, sku_id, user_id, status, order_no, created_at
+        FROM seckill_attempt LIMIT 1
+        ]]>
+    </select>
+</mapper>

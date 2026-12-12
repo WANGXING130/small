@@ -1,60 +1,42 @@
 package com.mall.seckill.core.repository;
 
 import com.mall.seckill.core.entity.SeckillAttempt;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import com.mall.seckill.core.repository.mapper.SeckillAttemptMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
-import lombok.RequiredArgsConstructor;
+/**
+ * attempt 抢占表仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
+ */
 @Repository
 @RequiredArgsConstructor
 public class SeckillAttemptRepository {
 
-    private static final RowMapper<SeckillAttempt> MAPPER = (rs, rowNum) -> {
-        Timestamp createdAt = rs.getTimestamp("created_at");
-        return new SeckillAttempt(
-                rs.getString("attempt_id"),
-                rs.getLong("activity_id"),
-                rs.getLong("sku_id"),
-                rs.getLong("user_id"),
-                rs.getInt("status"),
-                rs.getString("order_no"),
-                createdAt == null ? null : createdAt.toLocalDateTime());
-    };
-
-    private final JdbcTemplate jdbc;
-
-
+    private final SeckillAttemptMapper mapper;
 
     /**
      * 必须在消费者建单事务内调用；重复键会让整个事务回滚。
      */
     public void insertOrdered(String attemptId, long activityId, long skuId, long userId,
                               String orderNo) {
-        jdbc.update("INSERT INTO seckill_attempt(attempt_id, activity_id, sku_id, user_id, "
-                        + "status, order_no) VALUES (?, ?, ?, ?, ?, ?)",
-                attemptId, activityId, skuId, userId, SeckillAttempt.STATUS_ORDERED, orderNo);
+        mapper.insertOrdered(attemptId, activityId, skuId, userId, orderNo);
     }
 
     /**
      * 恢复 Job/消费者失败路径抢占 FAILED；attempt_id 已存在时抛出 DuplicateKeyException。
      */
     public void insertFailed(String attemptId, long activityId, long skuId, long userId) {
-        jdbc.update("INSERT INTO seckill_attempt(attempt_id, activity_id, sku_id, user_id, status) "
-                        + "VALUES (?, ?, ?, ?, ?)",
-                attemptId, activityId, skuId, userId, SeckillAttempt.STATUS_FAILED);
+        mapper.insertFailed(attemptId, activityId, skuId, userId);
     }
 
     public Optional<SeckillAttempt> findByAttemptId(String attemptId) {
-        List<SeckillAttempt> list = jdbc.query(
-                "SELECT * FROM seckill_attempt WHERE attempt_id = ?", MAPPER, attemptId);
-        return list.stream().findFirst();
+        return Optional.ofNullable(mapper.findByAttemptId(attemptId));
     }
 
     /**
@@ -67,13 +49,7 @@ public class SeckillAttemptRepository {
      * state 仍存活时被清掉。</p>
      */
     public List<String> findAttemptIdsByActivityEndBefore(LocalDateTime cutoff, int limit) {
-        Timestamp cutoffTimestamp = Timestamp.valueOf(cutoff);
-        return jdbc.queryForList(
-                "SELECT a.attempt_id FROM seckill_attempt a "
-                        + "JOIN seckill_activity act ON act.id = a.activity_id "
-                        + "WHERE act.end_time < ? AND a.created_at < ? "
-                        + "ORDER BY a.created_at, a.attempt_id LIMIT ?",
-                String.class, cutoffTimestamp, cutoffTimestamp, Math.max(1, limit));
+        return mapper.findAttemptIdsByActivityEndBefore(cutoff, Math.max(1, limit));
     }
 
     /**
@@ -81,52 +57,32 @@ public class SeckillAttemptRepository {
      * created_at 边界用于排除手工插入/时钟异常产生的“晚到 attempt”。
      */
     public List<SeckillAttempt> findAttemptsByActivityEndBefore(LocalDateTime cutoff, int limit) {
-        Timestamp cutoffTimestamp = Timestamp.valueOf(cutoff);
-        return jdbc.query(
-                "SELECT a.* FROM seckill_attempt a "
-                        + "JOIN seckill_activity act ON act.id = a.activity_id "
-                        + "WHERE act.end_time < ? AND a.created_at < ? "
-                        + "ORDER BY a.created_at, a.attempt_id LIMIT ?",
-                MAPPER, cutoffTimestamp, cutoffTimestamp, Math.max(1, limit));
+        return mapper.findAttemptsByActivityEndBefore(cutoff, Math.max(1, limit));
     }
 
     /**
      * 兜底清理没有对应活动行的孤儿 attempt（正常不会出现，活动行被手工删除时才可能）。
      */
     public List<String> findOrphanAttemptIdsBefore(LocalDateTime cutoff, int limit) {
-        return jdbc.queryForList(
-                "SELECT a.attempt_id FROM seckill_attempt a "
-                        + "LEFT JOIN seckill_activity act ON act.id = a.activity_id "
-                        + "WHERE act.id IS NULL AND a.created_at < ? "
-                        + "ORDER BY a.created_at, a.attempt_id LIMIT ?",
-                String.class, Timestamp.valueOf(cutoff), Math.max(1, limit));
+        return mapper.findOrphanAttemptIdsBefore(cutoff, Math.max(1, limit));
     }
 
     public List<SeckillAttempt> findOrphanAttemptsBefore(LocalDateTime cutoff, int limit) {
-        return jdbc.query(
-                "SELECT a.* FROM seckill_attempt a "
-                        + "LEFT JOIN seckill_activity act ON act.id = a.activity_id "
-                        + "WHERE act.id IS NULL AND a.created_at < ? "
-                        + "ORDER BY a.created_at, a.attempt_id LIMIT ?",
-                MAPPER, Timestamp.valueOf(cutoff), Math.max(1, limit));
+        return mapper.findOrphanAttemptsBefore(cutoff, Math.max(1, limit));
     }
 
     public int deleteByAttemptIds(List<String> attemptIds) {
         if (attemptIds == null || attemptIds.isEmpty()) {
             return 0;
         }
-        String placeholders = String.join(",", Collections.nCopies(attemptIds.size(), "?"));
-        return jdbc.update("DELETE FROM seckill_attempt WHERE attempt_id IN (" + placeholders + ")",
-                attemptIds.toArray());
+        return mapper.deleteByAttemptIds(attemptIds);
     }
 
     /**
      * 保留给孤儿/手工维护场景；主清理链路使用 activity-based 查询。
      */
-    public int deleteOlderThan(java.time.LocalDateTime cutoff, int limit) {
-        return jdbc.update("DELETE FROM seckill_attempt WHERE created_at < ? "
-                        + "ORDER BY created_at, attempt_id LIMIT ?",
-                java.sql.Timestamp.valueOf(cutoff), Math.max(1, limit));
+    public int deleteOlderThan(LocalDateTime cutoff, int limit) {
+        return mapper.deleteOlderThan(cutoff, Math.max(1, limit));
     }
 
     /**
@@ -134,10 +90,9 @@ public class SeckillAttemptRepository {
      */
     public boolean schemaReady() {
         try {
-            jdbc.queryForList("SELECT attempt_id, activity_id, sku_id, user_id, status, order_no, "
-                    + "created_at FROM seckill_attempt LIMIT 1");
+            mapper.schemaProbe();
             return true;
-        } catch (org.springframework.dao.DataAccessException e) {
+        } catch (DataAccessException e) {
             return false;
         }
     }

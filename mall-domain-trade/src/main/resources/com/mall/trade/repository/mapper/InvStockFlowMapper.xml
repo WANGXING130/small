@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.trade.repository.mapper.InvStockFlowMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO inv_stock_flow(sku_id, biz_no, biz_type, quantity, before_stock,
+                                   after_stock, remark)
+        VALUES (#{skuId}, #{bizNo}, #{bizType}, #{quantity}, #{beforeStock},
+                #{afterStock}, #{remark})
+        ]]>
+    </insert>
+</mapper>

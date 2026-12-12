@@ -1,17 +1,18 @@
 package com.mall.close.repository;
 
+import com.mall.close.repository.mapper.OrderCloseDeadMapper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import lombok.RequiredArgsConstructor;
+/**
+ * 关单死信仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
+ */
 @Repository
 @RequiredArgsConstructor
 public class OrderCloseDeadRepository {
 
-    private final JdbcTemplate jdbc;
-
-
+    private final OrderCloseDeadMapper mapper;
 
     /**
      * 死信落库，msgId 唯一，重复投递直接忽略。
@@ -19,9 +20,7 @@ public class OrderCloseDeadRepository {
     public void insertIgnore(String msgId, String topic, int bizType, String orderNo,
                              String payload, String reason) {
         try {
-            jdbc.update("INSERT INTO order_close_dead(msg_id, topic, biz_type, order_no, payload, reason) "
-                            + "VALUES (?, ?, ?, ?, ?, ?)",
-                    msgId, topic, bizType, orderNo, payload, reason);
+            mapper.insert(msgId, topic, bizType, orderNo, payload, reason);
         } catch (DuplicateKeyException ignored) {
             // 同一死信已记录
         }

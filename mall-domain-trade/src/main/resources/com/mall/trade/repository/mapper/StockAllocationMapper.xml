@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.trade.repository.mapper.StockAllocationMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO stock_allocation(activity_id, sku_id, biz_no, direction, quantity, status)
+        VALUES (#{activityId}, #{skuId}, #{bizNo}, #{direction}, #{quantity}, 1)
+        ]]>
+    </insert>
+
+    <select id="countUnrecycledBySku" resultType="int">
+        <![CDATA[
+        SELECT COUNT(*) FROM stock_allocation sa
+        JOIN seckill_activity a ON a.id = sa.activity_id
+        WHERE sa.sku_id = #{skuId} AND sa.direction = 1 AND a.stock_recycled = 0
+        ]]>
+    </select>
+</mapper>

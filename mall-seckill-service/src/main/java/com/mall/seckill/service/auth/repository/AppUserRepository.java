@@ -1,45 +1,30 @@
 package com.mall.seckill.service.auth.repository;
 
 import com.mall.seckill.service.auth.AppUser;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import com.mall.seckill.service.auth.repository.mapper.AppUserMapper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
 import java.util.Optional;
 
-import lombok.RequiredArgsConstructor;
+/**
+ * 登录用户仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
+ */
 @Repository
 @RequiredArgsConstructor
 public class AppUserRepository {
 
-    private static final RowMapper<AppUser> MAPPER = (rs, rowNum) -> new AppUser(
-            rs.getLong("id"),
-            rs.getString("username"),
-            rs.getString("password_hash"),
-            rs.getString("role"),
-            rs.getInt("status"));
-
-    private final JdbcTemplate jdbc;
-
-
+    private final AppUserMapper mapper;
 
     public Optional<AppUser> findByUsername(String username) {
-        List<AppUser> users = jdbc.query(
-                "SELECT id, username, password_hash, role, status FROM app_user WHERE username = ?",
-                MAPPER, username);
-        return users.stream().findFirst();
+        return Optional.ofNullable(mapper.findByUsername(username));
     }
 
     public int countByUsername(String username) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM app_user WHERE username = ?", Integer.class, username);
-        return count == null ? 0 : count;
+        return mapper.countByUsername(username);
     }
 
     public void insert(long id, String username, String passwordHash, String role) {
-        jdbc.update("INSERT INTO app_user(id, username, password_hash, role, status) "
-                        + "VALUES (?, ?, ?, ?, 1)",
-                id, username, passwordHash, role);
+        mapper.insert(id, username, passwordHash, role);
     }
 }

@@ -1,24 +1,23 @@
 package com.mall.trade.repository;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.mall.trade.repository.mapper.InvStockFlowMapper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
-import lombok.RequiredArgsConstructor;
+/**
+ * 普通库存流水仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
+ */
 @Repository
 @RequiredArgsConstructor
 public class InvStockFlowRepository {
 
-    private final JdbcTemplate jdbc;
-
-
+    private final InvStockFlowMapper mapper;
 
     /**
      * bizType: 1 下单扣减、2 取消回补、3 划拨入、4 划拨出。
      */
     public void insert(long skuId, String bizNo, int bizType, int quantity,
                        int beforeStock, int afterStock, String remark) {
-        jdbc.update("INSERT INTO inv_stock_flow(sku_id, biz_no, biz_type, quantity, before_stock, "
-                        + "after_stock, remark) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                skuId, bizNo, bizType, quantity, beforeStock, afterStock, remark);
+        mapper.insert(skuId, bizNo, bizType, quantity, beforeStock, afterStock, remark);
     }
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.close.repository.mapper.OrderCloseDeadMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO order_close_dead(msg_id, topic, biz_type, order_no, payload, reason)
+        VALUES (#{msgId}, #{topic}, #{bizType}, #{orderNo}, #{payload}, #{reason})
+        ]]>
+    </insert>
+</mapper>

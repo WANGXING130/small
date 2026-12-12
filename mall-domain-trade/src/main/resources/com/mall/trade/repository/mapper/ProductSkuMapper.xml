@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.trade.repository.mapper.ProductSkuMapper">
+
+    <insert id="upsert">
+        <![CDATA[
+        INSERT INTO product_sku(sku_id, name, price, status) VALUES (#{skuId}, #{name}, #{price}, 1)
+        ON DUPLICATE KEY UPDATE name = #{name}, price = #{price}
+        ]]>
+    </insert>
+
+    <select id="findById" resultType="com.mall.trade.entity.ProductSku">
+        <![CDATA[
+        SELECT sku_id, name, price, status FROM product_sku WHERE sku_id = #{skuId}
+        ]]>
+    </select>
+</mapper>

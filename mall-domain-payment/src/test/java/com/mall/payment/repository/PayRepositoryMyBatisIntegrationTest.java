@@ -74,7 +74,7 @@ class PayRepositoryMyBatisIntegrationTest {
                       status INT NOT NULL DEFAULT 1,
                       created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                       UNIQUE KEY uk_refund_no (refund_no),
-                      KEY idx_pay_no (pay_no)
+                      UNIQUE KEY uk_pay_no (pay_no)
                     ) ENGINE=InnoDB
                     """);
             statement.execute("""
