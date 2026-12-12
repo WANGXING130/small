@@ -1,11 +1,9 @@
-# 支付与对账实施说明（简化版）
+# 支付与退款
 
-| 项目 | 内容 |
-|---|---|
-| 版本 | v2.0（简化） |
-| 日期 | 2026-12-04 |
-| 状态 | 同步 mock 支付/退款 |
-| 范围 | 支付记录、同步支付、退款、简单对账 |
+> 状态：当前实现（同步 mock 支付/退款）
+> 最后更新：2026-12-12
+> 关联代码：`mall-domain-payment`、`mall-domain-trade`
+> 关联文档：[trade.md](trade.md)、[operations.md](operations.md)、[close.md](close.md)
 
 ---
 
@@ -154,21 +152,14 @@ seckill:
 
 ---
 
-## 7. 本地验证
+## 7. 验证
 
-`node scripts/payment-test.mjs`：
+测试命令和用例数量见根 [README](../README.md)。`node scripts/payment-test.mjs` 覆盖：
 
-| 步骤 | 期望 |
-|---|---|
-| 普通订单创建支付记录 | PENDING |
-| 同步支付 | 订单 PAID、支付记录 PAID |
-| 重复支付 | 幂等返回 PAID |
-| 退款 | 订单/支付记录 REFUNDED，`inv_stock` +1 |
-| 重复退款 | 返回同一 refundNo，库存不重复回补 |
-| 秒杀订单退款 | 只回补 `inv_stock`，秒杀库存/资格不变 |
-| 秒杀订单支付 | 秒杀订单 PAID |
-
-`mvn test`：支付创建/重复创建、同步支付、重复支付、退款/重复退款、订单关闭拒绝支付。
+- 普通订单创建支付记录 → PENDING；
+- 同步支付 → 订单/支付记录 PAID，重复支付幂等；
+- 退款 → 订单/支付记录 REFUNDED，`inv_stock` +1；重复退款返回同一 refundNo，库存不重复回补；
+- 秒杀订单退款只回补 `inv_stock`，秒杀库存/资格不变。
 
 ---
 

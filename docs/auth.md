@@ -1,10 +1,9 @@
-# 鉴权实施说明
+# 鉴权
 
-| 项目 | 内容 |
-|---|---|
-| 版本 | v1.1 |
-| 日期 | 2026-12-05 |
-| 范围 | 登录、JWT、USER/ADMIN 角色 |
+> 状态：当前实现
+> 最后更新：2026-12-12
+> 关联代码：`mall-seckill-service`（Spring Security）、`mall-api-auth`
+> 关联文档：[architecture.md](architecture.md)、[operations.md](operations.md)
 
 ---
 

@@ -1,6 +1,7 @@
-# 方案 A 实施说明：无 requestId 的状态机秒杀
+> **历史文档（2026-11）**：当前实现已切换为 DCL 简化版，见 [../seckill.md](../seckill.md)。
+> 本文保留方案 A 的 attempt-in-state、pending 补偿、MQ 重试与自动回滚设计，供对比；版本演进见 [versions.md](versions.md)。
 
-> **历史文档**：当前实现已切换为 DCL 简化版，见《DCL 版实施说明》。本文保留方案 A 的 attempt-in-state、pending 补偿、MQ 重试与自动回滚设计，供对比。
+# 方案 A 实施说明：无 requestId 的状态机秒杀
 
 | 项目 | 内容 |
 |---|---|

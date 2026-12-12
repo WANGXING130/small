@@ -26,7 +26,7 @@ seckill-mall
 ├── mall-job                 本地调度 / XXL-Job 执行器、对账、关单、恢复、回收
 ├── deploy/                  RocketMQ 配置
 ├── scripts                  冒烟、压测、演练脚本
-└── docs                     设计、DCL 说明、历史方案
+└── docs                     当前文档索引、设计说明、历史归档
 ```
 
 配置分组：`seckill.*`（mq/token/cancel/state/lock/pending/attempt）保留在 `mall-domain-seckill` 的 `SeckillProperties`；`seckill.order`、`seckill.close`、`seckill.payment`、`seckill.job` 拆到 `mall-infra` 的 `OrderProperties`、`CloseProperties`、`PaymentProperties`、`JobProperties`，由 `InfraPropertiesConfiguration` 统一注册。
@@ -107,7 +107,7 @@ Authorization: Bearer <token>
 | 读修复 | 查询发现 PENDING 超时，直接查 DB 活跃订单并补状态 |
 | 关单 | 与消费者共用用户+SKU 锁；支持 `PENDING -> CANCELLED` 并回补库存；DB 是最终事实，Redis 终态 best-effort，查询按 DB 兜底 |
 
-详细流程见 `docs/DCL版-实施说明.md`。
+详细流程见 `docs/seckill.md`。
 
 ### 3.1 普通下单与库存划拨
 
@@ -119,7 +119,7 @@ Authorization: Bearer <token>
 - 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；支持可选 `clientRequestId` 幂等，重试不会重复划拨；
 - 普通下单和秒杀共享商品主数据，但库存通过划拨隔离。
 
-详细见 `docs/普通下单与库存划拨-实施说明.md`。
+详细见 `docs/trade.md`。
 
 ## 4. 演示
 
@@ -328,7 +328,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **消息语义**：延迟关单消息只携带 `orderNo`，消费者以 DB 为准；消费失败重投，耗尽进 DLQ；Job 始终兜底。
 - **退款回补顺序**：先锁库存行 → 写 `REFUND:<orderNo>:<skuId>` 流水 → 条件回补库存；流水冲突即幂等跳过。
 
-## 10. 下一步
+## 10. 生产部署下一步
 
 1. 按需扩展真实支付渠道、退款回调与账单对账；
 2. 补 DB/state/库存对账修复；
@@ -337,13 +337,12 @@ docker compose --profile monitoring up -d prometheus alertmanager
 
 ## 11. 相关文档
 
-- `docs/DCL版-实施说明.md`（当前秒杀链路）
-- `docs/普通下单与库存划拨-实施说明.md`（当前普通链路）
-- `docs/支付与对账-实施说明.md`（mock 支付、回调、退款、对账）
-- `docs/XXL-Job与监控告警-实施说明.md`（调度双模式、指标、告警）
-- `docs/延迟关单-实施说明.md`（延迟消息主关单 + Job 兜底）
-- `docs/交易对账-实施说明.md`（交易/库存报告型对账）
-- `docs/鉴权-实施说明.md`（JWT、角色；限流后续在网关实现）
-- `docs/方案A-实施说明.md`（历史）
-- `docs/秒杀商城系统设计文档.md`
-- `docs/P0-04-技术验证报告.md`
+- `docs/README.md`（文档索引：当前实现 / 历史归档）
+- `docs/architecture.md`（当前模块、数据模型、核心不变量）
+- `docs/seckill.md`（DCL 秒杀链路）
+- `docs/trade.md`（普通下单、库存、划拨）
+- `docs/payment.md`（mock 支付、退款、支付对账）
+- `docs/close.md`（延迟关单、活动取消与库存回收）
+- `docs/operations.md`（Job 调度、监控告警、交易/库存对账）
+- `docs/auth.md`（JWT、角色与 Actuator 授权）
+- `docs/history/`（V1/V2、方案 A、初始设计与排期，仅历史参考）
