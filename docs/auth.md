@@ -1,7 +1,7 @@
 # 鉴权
 
 > 状态：当前实现
-> 最后更新：2026-12-12
+> 最后更新：2026-12-13
 > 关联代码：`mall-seckill-service`（Spring Security）、`mall-api-auth`
 > 关联文档：[architecture.md](architecture.md)、[operations.md](operations.md)
 
@@ -16,9 +16,15 @@ BCrypt 校验密码
         ↓
 HS256 JWT（sub=userId, role=USER/ADMIN）
         ↓
-Authorization: Bearer <token>
+┌──────────────────────────────────────────┐
+│ gateway：校验 JWT，剥离伪造身份头         │
+│ 注入 X-User-Id / X-Username / X-Role      │
+│      X-Gateway-Token                     │
+└──────────────────────────────────────────┘
         ↓
 JwtAuthenticationFilter
+  1. 信任网关身份头（开关 + 内部 token 匹配）
+  2. 否则回落 Authorization: Bearer JWT
         ↓
 SecurityContext（ROLE_USER / ROLE_ADMIN）
         ↓
@@ -26,7 +32,8 @@ SecurityContext（ROLE_USER / ROLE_ADMIN）
 ```
 
 - 使用 Spring Security，`SessionCreationPolicy.STATELESS`；
-- 不再信任 `X-User-Id`，用户身份只从 JWT 解析；
+- 默认不信任 `X-User-Id`，身份只从 JWT 解析；
+- 开启 `seckill.auth.trust-gateway-headers` 后，只有同时匹配 `X-Gateway-Token` 才采信网关身份头，JWT 作为直连/回滚兜底；
 - `/api/v1/admin/**` 要求 `ADMIN`；
 - 其余 `/api/**` 要求登录；
 - **应用层不做限流**；后续拆微服务时统一在网关实现。
@@ -123,6 +130,26 @@ GET /api/v1/auth/me
 
 ---
 
+## 4.1 网关透传身份
+
+启用条件（两个都要满足）：
+
+```bash
+TRUST_GATEWAY_HEADERS=true
+GATEWAY_INTERNAL_TOKEN=<至少 32 字节的共享随机值>
+```
+
+- gateway 校验 JWT 后注入 `X-User-Id`、`X-Username`、`X-Role`，并在配置
+  `gateway.auth.internal-token` 时附加 `X-Gateway-Token`；
+- gateway 会先剥离客户端传入的同名头，再写入自己的值；
+- 单体仅在 `X-Gateway-Token` 与 `seckill.auth.gateway-token` 常量时间比较一致时采信身份头；
+- 身份头校验项：userId 为正数、username 非空且不超过 64 字符、role 仅 `USER`/`ADMIN`；
+- 身份头合法时优先于 JWT；不合法/未开启时回落到 Bearer JWT，便于回滚；
+- `trust-gateway-headers=true` 但未配置 `gateway-token` 时服务启动失败，避免端口暴露后被伪造；
+- 生产必须同时用网络策略保证单体端口不能被公网直连，内部 token 只是纵深防御。
+
+---
+
 ## 5. 配置
 
 ```yaml
@@ -131,6 +158,8 @@ seckill:
   auth:
     jwt-secret: ${JWT_SECRET:}
     token-ttl-seconds: 3600
+    trust-gateway-headers: ${TRUST_GATEWAY_HEADERS:false}
+    gateway-token: ${GATEWAY_INTERNAL_TOKEN:}
     actuator-public: false
 
 # application-local.yml（仅本机/联调）
@@ -142,6 +171,7 @@ seckill:
 
 - 非 local 环境必须设置 `JWT_SECRET`；为空时 `JwtService` 启动失败；
 - `jwt-secret` 至少 32 字节；
+- `trust-gateway-headers` 默认 `false`；开启时必须注入 `GATEWAY_INTERNAL_TOKEN`，且与 gateway 同值；
 - 本地脚本 `scripts/auth.mjs` 默认使用同一开发密钥；设置 `JWT_SECRET` 时服务与脚本必须一致；
 - 限流后续在网关统一实现，当前单体不再提供应用层限流配置。
 
@@ -153,6 +183,7 @@ seckill:
 
 - `JwtServiceTest`：签发/解析、篡改 token、短密钥；
 - `AuthServiceTest`：正确密码、错误密码、禁用用户；
+- `JwtAuthenticationFilterTest`：身份头信任/内部 token 校验、伪造头拒绝、JWT 兜底、信任开关关闭；
 - `LocalDemoUserInitializerTest`：缺失账号创建、已有账号不覆盖。
 
 运行脚本：
@@ -175,9 +206,10 @@ node scripts/auth-test.mjs
 1. 没有 refresh token、登出黑名单和密钥轮换；token 中的 role/status 在 TTL 内不会回查 DB；
 2. V5 会删除 V3 中已知密码的种子账号；生产管理员需要通过独立流程创建，不能依赖迁移；
 3. `JWT_SECRET` 仍是单密钥 HS256，未接非对称签名/KMS；非 local 未注入时启动失败；
-4. Actuator 非 local 默认仅 ADMIN 可访问；job/consumer 两个进程没有 Spring Security，仍需网络层隔离；
-5. 本地脚本可用共享密钥直接签发测试 token，真实客户端必须走登录接口；
-6. 应用层不做限流（含登录失败次数限制），后续在网关统一实现。
+4. `GATEWAY_INTERNAL_TOKEN` 也是单共享密钥，没有轮换/多版本机制；生产需配合网络隔离，并纳入密钥管理；
+5. Actuator 非 local 默认仅 ADMIN 可访问；job/consumer 两个进程没有 Spring Security，仍需网络层隔离；
+6. 本地脚本可用共享密钥直接签发测试 token，真实客户端必须走登录接口；
+7. 应用层不做限流（含登录失败次数限制），后续在网关统一实现。
 
 ---
 

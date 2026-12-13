@@ -84,6 +84,7 @@ Authorization: Bearer <token>
 
 - 演示账号只在 `local` profile 下由 `LocalDemoUserInitializer` 创建：`demo/demo123`（USER）、`admin/admin123`（ADMIN）；V5 迁移会删除 V3 中已知密码的种子账号，生产环境不会再自动出现这两个账号；
 - 生产管理员必须通过独立运维流程创建；`JWT_SECRET` 必须至少 32 字节，未设置时服务启动失败；
+- 经网关部署时设置 `TRUST_GATEWAY_HEADERS=true` + `GATEWAY_INTERNAL_TOKEN`，信任网关注入的 `X-User-Id/X-Username/X-Role`；未开启或 token 不匹配时回落 Bearer JWT；
 - `/api/v1/admin/**` 需要 ADMIN 角色，用户 token 访问返回 403；
 - 未登录或 token 无效返回 401；
 - 本地测试脚本通过 `scripts/auth.mjs` 按测试用户签发 token，真实客户端必须走登录接口；
@@ -233,6 +234,9 @@ seckill:
     # 非 local 必须通过 JWT_SECRET 注入；local profile 在 application-local.yml 中提供开发密钥
     jwt-secret: ${JWT_SECRET:}
     token-ttl-seconds: 3600
+    # 经网关部署时开启；必须同时注入与 gateway 一致的 GATEWAY_INTERNAL_TOKEN
+    trust-gateway-headers: ${TRUST_GATEWAY_HEADERS:false}
+    gateway-token: ${GATEWAY_INTERNAL_TOKEN:}
     actuator-public: false
   state:
     retention-hours: 72
@@ -309,7 +313,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **commit 结果未知**：订单与 ORDERED 同事务，claimFailed 通过 attempt 主键裁决；只有 claim 本身写不进去时才保留 PENDING。
 - **Redis 整体不可用**：主 Redis 不可用时秒杀状态/库存无法自愈；锁 Redis 是单节点、不做 HA，不可用时消费者/关单/恢复 Job 的锁获取失败，依赖 DB 唯一键和状态机兜底。
 - 秒杀消费链路无 auto-rollback；延迟关单链路有独立的 DLQ 消费者，死信落 `order_close_dead`。
-- 已接入 JWT + USER/ADMIN 角色；演示账号只在 `local` profile 创建，生产需通过运维流程创建管理员并注入 `JWT_SECRET`；Actuator 默认仅 ADMIN 可访问，`local` profile 才匿名开放，job/consumer 的 Actuator 仍需按网络策略收紧。
+- 已接入 JWT + USER/ADMIN 角色；部署在 gateway 后时可按开关信任网关透传身份头（内部 token 校验），并保留 JWT 兜底；演示账号只在 `local` profile 创建，生产需通过运维流程创建管理员并注入 `JWT_SECRET`；Actuator 默认仅 ADMIN 可访问，`local` profile 才匿名开放，job/consumer 的 Actuator 仍需按网络策略收紧。
 - 应用层不做限流（含登录失败次数限制）；后续拆微服务时统一在网关实现。
 - 支付/退款为同步 mock：订单与支付记录双 CAS、退款唯一键幂等；退款成功只回补普通库存 `inv_stock`，不回补秒杀库存/资格；秒杀退款 Redis 终态由 `seckill_refund_task` 在事务提交后异步修复，死信可按瞬时原因由 Job 重试并告警。
 - 交易/库存对账只报告（Redis 库存与 DB 不一致、陈旧 PENDING），不自动修复。
