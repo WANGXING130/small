@@ -1,6 +1,7 @@
 package com.mall.trade.service;
 
 import com.mall.close.api.CloseResult;
+import com.mall.close.api.port.NormalOrderClosePort;
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.trade.entity.NormalOrder;
 import com.mall.trade.repository.NormalOrderRepository;
@@ -16,7 +17,7 @@ import lombok.RequiredArgsConstructor;
  */
 @Service
 @RequiredArgsConstructor
-public class NormalOrderCloseService {
+public class NormalOrderCloseService implements NormalOrderClosePort {
 
     private final NormalOrderRepository orderRepository;
     private final NormalOrderCancelTxService cancelTxService;

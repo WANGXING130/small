@@ -41,6 +41,14 @@ class ArchitectureBoundaryTest {
             SharedArchRules.JDBC_TEMPLATE_ONLY_IN_REPOSITORIES;
 
     @ArchTest
+    static final ArchRule closeShouldNotDependOnOtherDomains =
+            SharedArchRules.CLOSE_SHOULD_NOT_DEPEND_ON_OTHER_DOMAINS;
+
+    @ArchTest
+    static final ArchRule paymentShouldNotDependOnOtherDomainImplementation =
+            SharedArchRules.PAYMENT_SHOULD_NOT_DEPEND_ON_OTHER_DOMAIN_IMPLEMENTATION;
+
+    @ArchTest
     static final ArchRule mybatisMappersOnlyInRepositories =
             SharedArchRules.MYBATIS_MAPPERS_ONLY_IN_REPOSITORIES;
 

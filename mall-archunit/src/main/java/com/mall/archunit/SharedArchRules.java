@@ -60,6 +60,30 @@ public final class SharedArchRules {
     /**
      * 关单域不能直接访问订单/支付域的 repository 或 entity。
      */
+    /**
+     * close 只能依赖 API/端口，不能依赖其他领域的实现。
+     */
+    public static final ArchRule CLOSE_SHOULD_NOT_DEPEND_ON_OTHER_DOMAINS =
+            noClasses().that().resideInAPackage("com.mall.close..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.mall.trade..",
+                            "com.mall.seckill..",
+                            "com.mall.payment..")
+                    .allowEmptyShould(true);
+
+    /**
+     * payment 只能依赖 API/端口，不能依赖 trade/seckill 的实现。
+     */
+    public static final ArchRule PAYMENT_SHOULD_NOT_DEPEND_ON_OTHER_DOMAIN_IMPLEMENTATION =
+            noClasses().that().resideInAPackage("com.mall.payment.service..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.mall.trade.service..",
+                            "com.mall.trade.repository..",
+                            "com.mall.trade.entity..",
+                            "com.mall.seckill.core..",
+                            "com.mall.seckill.service..")
+                    .allowEmptyShould(true);
+
     public static final ArchRule CLOSE_SHOULD_NOT_TOUCH_OTHER_DOMAIN_PERSISTENCE =
             noClasses().that().resideInAPackage("com.mall.close..")
                     .should().dependOnClassesThat().resideInAnyPackage(

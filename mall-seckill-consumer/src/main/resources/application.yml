@@ -30,6 +30,7 @@ seckill:
     consumer-group: seckill-order-consumer-group
   close:
     mq-enabled: true
+    namesrv: localhost:9876
     normal-topic: ORDER_CLOSE_NORMAL
     seckill-topic: ORDER_CLOSE_SECKILL
     producer-group: order-close-producer-group

@@ -1,6 +1,7 @@
 package com.mall.seckill.core.service.refund;
 
 import com.mall.seckill.api.enums.OrderStatus;
+import com.mall.seckill.api.port.SeckillRefundStatePort;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillRefundTask;
 import com.mall.infra.properties.PaymentProperties;
@@ -35,7 +36,7 @@ import java.util.concurrent.TimeUnit;
  * - 失败由 Job 重试，绝不回补秒杀 stock。
  */
 @Service
-public class SeckillRefundStateService {
+public class SeckillRefundStateService implements SeckillRefundStatePort {
 
     private static final Logger log = LoggerFactory.getLogger(SeckillRefundStateService.class);
 

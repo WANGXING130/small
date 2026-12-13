@@ -2,6 +2,7 @@ package com.mall.trade.service;
 
 import com.mall.seckill.api.dto.SeckillOrderLine;
 import com.mall.seckill.api.port.SeckillOrderQueryPort;
+import com.mall.trade.api.port.RefundStockPort;
 import com.mall.trade.entity.InvStock;
 import com.mall.trade.entity.NormalOrderItem;
 import com.mall.trade.repository.InvStockFlowRepository;
@@ -23,7 +24,7 @@ import lombok.RequiredArgsConstructor;
  */
 @Service
 @RequiredArgsConstructor
-public class RefundStockService {
+public class RefundStockService implements RefundStockPort {
 
     private static final Logger log = LoggerFactory.getLogger(RefundStockService.class);
 

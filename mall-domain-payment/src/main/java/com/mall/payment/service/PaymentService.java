@@ -11,8 +11,8 @@ import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
 import com.mall.seckill.api.enums.OrderStatus;
-import com.mall.seckill.core.service.refund.SeckillRefundStateService;
-import com.mall.trade.service.RefundStockService;
+import com.mall.seckill.api.port.SeckillRefundStatePort;
+import com.mall.trade.api.port.RefundStockPort;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,8 +40,8 @@ public class PaymentService {
     private final PaymentOrderGateway orderGateway;
     private final PayNoGenerator payNoGenerator;
     private final RefundNoGenerator refundNoGenerator;
-    private final RefundStockService refundStockService;
-    private final SeckillRefundStateService seckillRefundStateService;
+    private final RefundStockPort refundStockPort;
+    private final SeckillRefundStatePort seckillRefundStatePort;
     private final TransactionOperations transactionOperations;
 
 
@@ -180,11 +180,11 @@ public class PaymentService {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "业务订单状态已变化，退款失败");
         }
         // 已支付退款只回补普通库存，不把商品放回秒杀池；失败会连同退款一起回滚
-        refundStockService.restore(pay.bizType(), pay.orderNo());
+        refundStockPort.restore(pay.bizType(), pay.orderNo());
 
         if (pay.bizType() == PaymentOrderGateway.BIZ_SECKILL) {
             // 秒杀退款：只回补普通库存，Redis state 在事务提交后改成 REFUNDED
-            seckillRefundStateService.schedule(refundNo, pay.orderNo());
+            seckillRefundStatePort.schedule(refundNo, pay.orderNo());
             payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
                     pay.amount(), reason);
             return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");

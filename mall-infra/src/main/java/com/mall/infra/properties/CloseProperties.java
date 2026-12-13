@@ -9,6 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class CloseProperties {
 
     private boolean mqEnabled = true;
+    private String namesrv = "localhost:9876";
     private String normalTopic = "ORDER_CLOSE_NORMAL";
     private String seckillTopic = "ORDER_CLOSE_SECKILL";
     private String producerGroup = "order-close-producer-group";
@@ -24,6 +25,14 @@ public class CloseProperties {
 
     public void setMqEnabled(boolean mqEnabled) {
         this.mqEnabled = mqEnabled;
+    }
+
+    public String getNamesrv() {
+        return namesrv;
+    }
+
+    public void setNamesrv(String namesrv) {
+        this.namesrv = namesrv;
     }
 
     public String getNormalTopic() {
