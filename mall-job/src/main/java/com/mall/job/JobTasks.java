@@ -1,5 +1,6 @@
 package com.mall.job;
 
+import com.mall.close.outbox.CloseOutboxRelayService;
 import com.mall.infra.properties.CloseProperties;
 import com.mall.infra.properties.JobProperties;
 import com.mall.infra.properties.PaymentProperties;
@@ -37,6 +38,7 @@ public class JobTasks {
     private final SeckillRefundStateService seckillRefundStateService;
     private final SeckillAttemptCleanupService attemptCleanupService;
     private final TradeReconcileService tradeReconcileService;
+    private final CloseOutboxRelayService closeOutboxRelayService;
     private final SeckillProperties seckillProperties;
     private final PaymentProperties paymentProperties;
     private final JobProperties jobProperties;
@@ -107,6 +109,14 @@ public class JobTasks {
             int count = cancelService.cancelExpired(jobProperties.getCloseBatch(),
                     closeProperties.getFallbackGraceSeconds());
             count("seckill_closed", count);
+            return count;
+        });
+    }
+
+    public int relayCloseOutbox() {
+        return run("close-outbox-relay", () -> {
+            int count = closeOutboxRelayService.relay(closeProperties.getOutboxBatch());
+            count("close_outbox_relayed", count);
             return count;
         });
     }

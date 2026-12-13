@@ -39,6 +39,9 @@ seckill:
     consumer-group: seckill-order-consumer-group
   close:
     mq-enabled: true
+    namesrv: localhost:9876
+    outbox-interval-ms: 5000
+    outbox-batch: 100
     normal-topic: ORDER_CLOSE_NORMAL
     seckill-topic: ORDER_CLOSE_SECKILL
     producer-group: order-close-producer-group

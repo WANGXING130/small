@@ -3,6 +3,7 @@ package com.mall.seckill.consumer;
 import com.mall.close.CloseMqConfiguration;
 import com.mall.close.CloseRepositoryConfiguration;
 import com.mall.close.CloseServiceConfiguration;
+import com.mall.close.outbox.CloseOutboxConfiguration;
 import com.mall.infra.InfraModuleConfiguration;
 import com.mall.seckill.core.config.SeckillCloseConfiguration;
 import com.mall.seckill.core.config.SeckillCoreConfiguration;
@@ -23,7 +24,8 @@ import org.springframework.context.annotation.Import;
         SeckillStartupConfiguration.class,
         CloseMqConfiguration.class,
         CloseServiceConfiguration.class,
-        CloseRepositoryConfiguration.class
+        CloseRepositoryConfiguration.class,
+        CloseOutboxConfiguration.class
 })
 public class SeckillConsumerApplication {
 

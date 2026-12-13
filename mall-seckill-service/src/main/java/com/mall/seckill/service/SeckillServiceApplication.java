@@ -1,6 +1,7 @@
 package com.mall.seckill.service;
 
 import com.mall.close.CloseMqConfiguration;
+import com.mall.close.outbox.CloseOutboxConfiguration;
 import com.mall.infra.InfraModuleConfiguration;
 import com.mall.payment.PaymentModuleConfiguration;
 import com.mall.seckill.admin.SeckillAdminConfiguration;
@@ -25,6 +26,7 @@ import org.springframework.context.annotation.Import;
         TradeModuleConfiguration.class,
         PaymentModuleConfiguration.class,
         CloseMqConfiguration.class,
+        CloseOutboxConfiguration.class,
         SeckillCoreConfiguration.class,
         SeckillMqConfiguration.class,
         SeckillApiConfiguration.class,

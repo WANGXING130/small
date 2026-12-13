@@ -1,6 +1,5 @@
 package com.mall.seckill.consumer;
 
-import com.mall.close.mq.OrderCloseEventPublisher;
 import com.mall.close.mq.OrderCloseMessagePublisher;
 import com.mall.seckill.core.mq.SeckillMessagePublisher;
 import com.mall.seckill.core.service.close.SeckillCancelService;
@@ -33,9 +32,6 @@ class ConsumerContextTest {
     private OrderCloseMessagePublisher closePublisher;
 
     @Autowired
-    private OrderCloseEventPublisher closeEventPublisher;
-
-    @Autowired
     private SeckillOrderMessageHandler messageHandler;
 
     @Autowired
@@ -44,7 +40,6 @@ class ConsumerContextTest {
     @Test
     void contextLoadsWithConsumerSlice() {
         assertThat(closePublisher).isNotNull();
-        assertThat(closeEventPublisher).isNotNull();
         assertThat(messageHandler).isNotNull();
         assertThat(cancelService).isNotNull();
 

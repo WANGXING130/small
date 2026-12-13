@@ -33,23 +33,24 @@
 
 ## 3. 投递时机
 
-订单事务内发布 `OrderCreatedEvent`：
+订单事务内写 `outbox_event`（V10）：
 
-- 普通订单：`NormalOrderService.create` 建单/明细后；
-- 秒杀订单：`SeckillOrderTxService.create` 建单/流水后。
+- 普通订单：`NormalOrderService.create` 建单/明细后调用 `OrderCloseEventOutboxPort.append`；
+- 秒杀订单：`SeckillOrderTxService.create` 建单/流水后调用同一端口；
+- 事件与订单在同一 DB 事务内落库，避免“提交成功但消息没写”的窗口。
 
-事务提交后由 `OrderCloseEventPublisher`（`@TransactionalEventListener(AFTER_COMMIT)`）发送：
+Job 的 `close-outbox-relay` 每 5s 扫描 pending 事件：
 
 ```java
-Message msg = new Message(topic, "CLOSE", orderNo, orderNo.getBytes(UTF_8));
-msg.setKeys(orderNo);
-msg.setDelayTimeSec(delaySeconds);
-producer.send(msg);
+OrderCreatedEvent payload = objectMapper.readValue(event.payload(), OrderCreatedEvent.class);
+long delaySeconds = max(1, expireTime - now);
+publisher.publish(payload.bizType(), payload.orderNo(), delaySeconds);
 ```
 
-- 延迟 = `expire_time - now`；
-- 投递在独立单线程异步执行，不阻塞下单响应，也不延长秒杀用户锁持有时间；
-- 发送失败只记日志，由 Job 兜底。
+- 成功 `markSent`；
+- 失败 `retry_count + 1`、`next_retry_at` 退避，超过 `outbox-max-attempts` 标记死信；
+- 发送成功但标记失败时可能重复投递，关单消费者的幂等处理会忽略非待支付订单；
+- Job 的 `closeSeckillOrders` / `closeNormalOrders` 继续兜底。
 
 ## 4. 消费者
 

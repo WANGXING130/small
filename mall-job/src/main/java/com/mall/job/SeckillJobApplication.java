@@ -1,5 +1,7 @@
 package com.mall.job;
 
+import com.mall.close.CloseMqConfiguration;
+import com.mall.close.outbox.CloseOutboxConfiguration;
 import com.mall.infra.InfraModuleConfiguration;
 import com.mall.payment.PaymentModuleConfiguration;
 import com.mall.seckill.admin.SeckillAdminConfiguration;
@@ -20,6 +22,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         InfraModuleConfiguration.class,
         TradeModuleConfiguration.class,
         PaymentModuleConfiguration.class,
+        CloseMqConfiguration.class,
+        CloseOutboxConfiguration.class,
         SeckillCoreConfiguration.class,
         SeckillCloseConfiguration.class,
         SeckillRefundConfiguration.class,

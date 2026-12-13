@@ -2,6 +2,7 @@ package com.mall.seckill.core.service.order;
 
 import com.mall.seckill.core.service.base.SeckillAttemptClaimService;
 
+import com.mall.close.api.port.OrderCloseEventOutboxPort;
 import com.mall.close.event.OrderCreatedEvent;
 import com.mall.seckill.core.entity.SeckillActivity;
 import com.mall.seckill.core.entity.SeckillOrder;
@@ -16,7 +17,6 @@ import com.mall.seckill.core.repository.SeckillOrderRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
 import com.mall.seckill.core.repository.StockFlowRepository;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,7 +39,7 @@ public class SeckillOrderTxService {
     private final StockFlowRepository flowRepository;
     private final OrderProperties orderProperties;
     private final SeckillAttemptClaimService attemptClaimService;
-    private final ApplicationEventPublisher eventPublisher;
+    private final OrderCloseEventOutboxPort orderCloseOutboxPort;
 
 
 
@@ -91,7 +91,7 @@ public class SeckillOrderTxService {
         flowRepository.insert(message.activityId(), message.skuId(), message.attempt(), 1, quantity,
                 stockAfter.stock() + quantity, stockAfter.stock(), "秒杀下单扣减");
 
-        eventPublisher.publishEvent(new OrderCreatedEvent(orderNo,
+        orderCloseOutboxPort.append(new OrderCreatedEvent(orderNo,
                 OrderCreatedEvent.BIZ_SECKILL, expireTime));
 
         return new SeckillOrder(0L, orderNo, message.attempt(), message.activityId(), message.skuId(),

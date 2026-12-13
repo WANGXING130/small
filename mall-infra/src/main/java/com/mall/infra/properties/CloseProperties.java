@@ -18,6 +18,10 @@ public class CloseProperties {
     private String dlqConsumerGroup = "order-close-dlq-group";
     private int maxReconsumeTimes = 5;
     private int fallbackGraceSeconds = 60;
+    private int outboxBatch = 100;
+    private int outboxMaxAttempts = 10;
+    private int outboxBackoffSeconds = 30;
+    private long outboxIntervalMs = 5000;
 
     public boolean isMqEnabled() {
         return mqEnabled;
@@ -97,5 +101,37 @@ public class CloseProperties {
 
     public void setFallbackGraceSeconds(int fallbackGraceSeconds) {
         this.fallbackGraceSeconds = fallbackGraceSeconds;
+    }
+
+    public int getOutboxBatch() {
+        return outboxBatch;
+    }
+
+    public void setOutboxBatch(int outboxBatch) {
+        this.outboxBatch = outboxBatch;
+    }
+
+    public int getOutboxMaxAttempts() {
+        return outboxMaxAttempts;
+    }
+
+    public void setOutboxMaxAttempts(int outboxMaxAttempts) {
+        this.outboxMaxAttempts = outboxMaxAttempts;
+    }
+
+    public int getOutboxBackoffSeconds() {
+        return outboxBackoffSeconds;
+    }
+
+    public void setOutboxBackoffSeconds(int outboxBackoffSeconds) {
+        this.outboxBackoffSeconds = outboxBackoffSeconds;
+    }
+
+    public long getOutboxIntervalMs() {
+        return outboxIntervalMs;
+    }
+
+    public void setOutboxIntervalMs(long outboxIntervalMs) {
+        this.outboxIntervalMs = outboxIntervalMs;
     }
 }
