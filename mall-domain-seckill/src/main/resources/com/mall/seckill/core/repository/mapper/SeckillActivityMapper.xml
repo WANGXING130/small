@@ -6,9 +6,10 @@
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         <![CDATA[
         INSERT INTO seckill_activity(name, request_id, start_time, end_time, status,
-                                     preheat_status, pay_timeout_sec, release_quota_on_cancel)
+                                     preheat_status, pay_timeout_sec, release_quota_on_cancel,
+                                     allocated)
         VALUES (#{name}, #{requestId}, #{startTime}, #{endTime}, 1, 0,
-                #{payTimeoutSeconds}, #{releaseQuotaOnCancel})
+                #{payTimeoutSeconds}, #{releaseQuotaOnCancel}, 1)
         ]]>
     </insert>
 
@@ -45,9 +46,9 @@
 
     <select id="findRecyclable" resultType="java.lang.Long">
         <![CDATA[
-        SELECT DISTINCT a.id FROM seckill_activity a
-        JOIN stock_allocation sa ON sa.activity_id = a.id AND sa.direction = 1
+        SELECT a.id FROM seckill_activity a
         WHERE a.end_time <= #{cutoff} AND a.stock_recycled = 0 AND a.status <> 4
+          AND a.allocated = 1
           AND NOT EXISTS (SELECT 1 FROM seckill_order o
                           WHERE o.activity_id = a.id AND o.status = 0)
         ORDER BY a.id LIMIT #{limit}

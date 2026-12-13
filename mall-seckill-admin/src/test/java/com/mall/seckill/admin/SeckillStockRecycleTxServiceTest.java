@@ -60,6 +60,7 @@ class SeckillStockRecycleTxServiceTest {
         List<Long> skuIds = service.recycle(ACTIVITY_ID);
 
         assertThat(skuIds).containsExactly(SKU_ID);
+        verify(inventoryAllocationPort).markAllocationRecycled(ACTIVITY_ID);
         verify(inventoryAllocationPort).releaseFromSeckill(ACTIVITY_ID, SKU_ID, 5,
                 "RECYCLE:1001:2001", "秒杀库存回收");
         verify(stockRepository).clearStock(ACTIVITY_ID, SKU_ID);
@@ -100,7 +101,8 @@ class SeckillStockRecycleTxServiceTest {
         List<Long> skuIds = service.recycle(ACTIVITY_ID);
 
         assertThat(skuIds).containsExactly(SKU_ID);
-        verifyNoInteractions(inventoryAllocationPort, stockFlowRepository);
+        verify(inventoryAllocationPort).markAllocationRecycled(ACTIVITY_ID);
+        verifyNoInteractions(stockFlowRepository);
     }
 
     @Test
@@ -114,6 +116,7 @@ class SeckillStockRecycleTxServiceTest {
 
         assertThat(skuIds).containsExactly(SKU_ID);
         verify(activityRepository).markCancelled(ACTIVITY_ID);
+        verify(inventoryAllocationPort).markAllocationRecycled(ACTIVITY_ID);
         verify(inventoryAllocationPort).releaseFromSeckill(ACTIVITY_ID, SKU_ID, 5,
                 "CANCEL:1001:2001", "活动取消库存释放");
         verify(stockRepository).clearStock(ACTIVITY_ID, SKU_ID);
@@ -155,6 +158,7 @@ class SeckillStockRecycleTxServiceTest {
 
         assertThat(skuIds).containsExactly(SKU_ID);
         verify(activityRepository).markCancelled(ACTIVITY_ID);
+        verify(inventoryAllocationPort).markAllocationRecycled(ACTIVITY_ID);
         verify(inventoryAllocationPort).releaseFromSeckill(ACTIVITY_ID, SKU_ID, 5,
                 "CANCEL:1001:2001", "活动取消库存释放");
     }

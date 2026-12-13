@@ -15,4 +15,9 @@ public interface InventoryAllocationPort {
      */
     void releaseFromSeckill(long activityId, long skuId, int remaining,
                             String bizNo, String invRemark);
+
+    /**
+     * 活动回收/取消后标记其划拨记录已回收，让普通库存重置检查不再依赖跨域查询。
+     */
+    void markAllocationRecycled(long activityId);
 }

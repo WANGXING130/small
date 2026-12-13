@@ -40,4 +40,10 @@ public class InventoryAllocationService implements InventoryAllocationPort {
                 invStock.availableStock() - remaining, invStock.availableStock(), invRemark);
         allocationRepository.insert(activityId, skuId, bizNo, 2, remaining);
     }
+
+    @Override
+    @Transactional
+    public void markAllocationRecycled(long activityId) {
+        allocationRepository.markRecycledByActivity(activityId);
+    }
 }

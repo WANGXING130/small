@@ -16,4 +16,6 @@ public interface StockAllocationMapper {
                @Param("quantity") int quantity);
 
     int countUnrecycledBySku(@Param("skuId") long skuId);
+
+    int markRecycledByActivity(@Param("activityId") long activityId);
 }
