@@ -95,6 +95,14 @@ public final class SharedArchRules {
                     .allowEmptyShould(true);
 
     /**
+     * mapper 只能被 repository 适配器使用，service/controller 不能直接注入 mapper。
+     */
+    public static final ArchRule MYBATIS_MAPPERS_ONLY_USED_BY_REPOSITORIES =
+            noClasses().that().resideOutsideOfPackage("..repository..")
+                    .should().dependOnClassesThat()
+                    .areAnnotatedWith("org.apache.ibatis.annotations.Mapper");
+
+    /**
      * controller 只放在 controller 包，不能散落到 repository/service 包。
      */
     public static final ArchRule CONTROLLERS_ONLY_IN_WEB_LAYER =
