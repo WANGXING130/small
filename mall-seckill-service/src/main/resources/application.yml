@@ -53,6 +53,9 @@ seckill:
     # 非 local 环境必须通过 JWT_SECRET 注入；为空时 JwtService 会启动失败
     jwt-secret: ${JWT_SECRET:}
     token-ttl-seconds: 3600
+    # 网关透传身份头：开启时必须同时配置 GATEWAY_INTERNAL_TOKEN
+    trust-gateway-headers: ${TRUST_GATEWAY_HEADERS:false}
+    gateway-token: ${GATEWAY_INTERNAL_TOKEN:}
     # local=true 时 Actuator 匿名开放；非 local 默认仅 ADMIN 可访问
     actuator-public: false
   state:
