@@ -47,9 +47,11 @@ long delaySeconds = max(1, expireTime - now);
 publisher.publish(payload.bizType(), payload.orderNo(), delaySeconds);
 ```
 
-- 成功 `markSent`；
-- 失败 `retry_count + 1`、`next_retry_at` 退避，超过 `outbox-max-attempts` 标记死信；
-- 发送成功但标记失败时可能重复投递，关单消费者的幂等处理会忽略非待支付订单；
+- 成功 `markSent`，指标 `close_outbox_relayed_total`；
+- 失败 `retry_count + 1`、`next_retry_at` 退避，指标 `close_outbox_retry_total`；
+- 超过 `outbox-max-attempts` 标记死信，指标 `close_outbox_dead_total`，触发 `CloseOutboxDead` 告警；
+- relay 当前按单实例运行；多实例/XXL-Job 分片时需要租约或 `SKIP LOCKED`，否则可能重复投递；重复消息由关单消费者幂等兜底；
+- 发送成功但标记失败时也可能重复投递，同样由消费者幂等处理；
 - Job 的 `closeSeckillOrders` / `closeNormalOrders` 继续兜底。
 
 ## 4. 消费者

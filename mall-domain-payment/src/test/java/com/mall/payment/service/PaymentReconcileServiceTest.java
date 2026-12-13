@@ -129,6 +129,40 @@ class PaymentReconcileServiceTest {
     }
 
     @Test
+    void shouldNotAdvancePaidCursorPastFailedRecord() {
+        PayOrder first = pay(1L, "P-1", "N-1", 1);
+        PayOrder second = pay(2L, "P-2", "N-2", 1);
+        when(payOrderRepository.findPaidAfter(0, 200)).thenReturn(List.of(first, second));
+        when(orderGateway.find((int) BIZ_TYPE, "N-1"))
+                .thenReturn(Optional.of(order("N-1", 1, future())));
+        when(orderGateway.find((int) BIZ_TYPE, "N-2"))
+                .thenThrow(new IllegalStateException("gateway down"));
+
+        PaymentReconcileResult result = service.reconcile(200);
+
+        assertThat(result.anomalies()).isZero();
+        when(payOrderRepository.findPaidAfter(1, 200)).thenReturn(List.of());
+        service.reconcile(200);
+        verify(payOrderRepository).findPaidAfter(1, 200);
+    }
+
+    @Test
+    void shouldNotAdvancePendingCursorPastFailedRecord() {
+        PayOrder first = pay(1L, "P-1", "N-1", 0);
+        PayOrder second = pay(2L, "P-2", "N-2", 0);
+        when(payOrderRepository.findPendingAfter(0, 200)).thenReturn(List.of(first, second));
+        when(orderGateway.find((int) BIZ_TYPE, "N-1"))
+                .thenReturn(Optional.of(order("N-1", 0, future())));
+        when(orderGateway.find((int) BIZ_TYPE, "N-2"))
+                .thenThrow(new IllegalStateException("gateway down"));
+
+        assertThat(service.closeStalePending(200)).isZero();
+        when(payOrderRepository.findPendingAfter(1, 200)).thenReturn(List.of());
+        service.closeStalePending(200);
+        verify(payOrderRepository).findPendingAfter(1, 200);
+    }
+
+    @Test
     void shouldReturnZeroWhenNoRows() {
         when(payOrderRepository.findPaidAfter(0, 200)).thenReturn(List.of());
         when(payOrderRepository.findPendingAfter(0, 200)).thenReturn(List.of());
@@ -140,12 +174,20 @@ class PaymentReconcileServiceTest {
     }
 
     private static PayOrder pay(int status) {
-        return new PayOrder(1L, PAY_NO, (int) BIZ_TYPE, ORDER_NO, 1L,
+        return pay(1L, PAY_NO, ORDER_NO, status);
+    }
+
+    private static PayOrder pay(long id, String payNo, String orderNo, int status) {
+        return new PayOrder(id, payNo, (int) BIZ_TYPE, orderNo, 1L,
                 new BigDecimal("10.00"), status, null, LocalDateTime.now());
     }
 
     private static PayableOrder order(int status, LocalDateTime expireTime) {
-        return new PayableOrder((int) BIZ_TYPE, ORDER_NO, 1L, new BigDecimal("10.00"),
+        return order(ORDER_NO, status, expireTime);
+    }
+
+    private static PayableOrder order(String orderNo, int status, LocalDateTime expireTime) {
+        return new PayableOrder((int) BIZ_TYPE, orderNo, 1L, new BigDecimal("10.00"),
                 status, expireTime);
     }
 

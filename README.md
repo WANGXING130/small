@@ -127,9 +127,9 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-12，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分、显式装配、角色切片、全量 MyBatis 迁移与 Lombok 收敛后）：**291 个用例（261 个单测 + 30 个 Testcontainers）**；本地无 Docker 时 30 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
+本地验证（2026-12-12，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分、显式装配、角色切片、全量 MyBatis 迁移与 Lombok 收敛后）：**297 个用例（264 个单测 + 33 个 Testcontainers）**；本地无 Docker 时 33 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
-另含 30 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀 mapper SQL 与 record 构造映射；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
+另含 33 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀/outbox mapper SQL 与 record 构造映射、V1–V10 空库迁移；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
 
 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dapi.version=1.44 clean test`，并在 Testcontainers 被跳过时让 CI 失败。
 
@@ -142,7 +142,7 @@ CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dap
 - `@Transactional` 只能出现在 service/tx/admin 层，`JdbcTemplate` 与 MyBatis mapper 只能出现在 repository 层，mapper 只能被 repository 适配器使用；
 - close/payment 只能依赖 API/端口，禁止依赖 trade/seckill 的实现（close 的 MQ namesrv 已收到 `CloseProperties`）；
 - 关单事件通过 `outbox_event` 在订单事务内落库，由 Job relay 投递；失败退避重试、超限死信，Job 兜底关单；
-- `TableOwnershipTest` 解析所有 mapper XML，按 `table-ownership.properties` 校验表归属；B-01/B-02/B-03 均已消除跨域 JOIN，当前无豁免；
+- `TableOwnershipTest` 用 DOM 解析 mapper XML（CDATA 已展开，且断言每个 mapper 解析出的表集合非空），按 `table-ownership.properties` 校验表归属；B-01/B-02/B-03 均已消除跨域 JOIN，当前无豁免；
 - controller 只允许放在 `controller` 包。
 
 跨域访问已收敛到 service/port：

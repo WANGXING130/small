@@ -55,6 +55,24 @@ groups:
           summary: "秒杀退款状态任务存在永久死信"
           description: "订单状态或秒杀 state 已永久不匹配，自动重试已停止，需要人工处理"
 
+      - alert: CloseOutboxDead
+        expr: increase(close_outbox_dead_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "关单 outbox 事件进入死信"
+          description: "outbox relay 重试耗尽，需要检查 RocketMQ/网络或人工重放 outbox_event"
+
+      - alert: CloseOutboxRetry
+        expr: increase(close_outbox_retry_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "关单 outbox 投递失败重试"
+          description: "事件仍会退避重试；持续出现时检查 RocketMQ 可用性"
+
       - alert: OrderCloseDlq
         expr: increase(order_close_dlq_total[5m]) > 0
         for: 1m
