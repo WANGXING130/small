@@ -10,8 +10,8 @@ import com.mall.payment.entity.PayRefund;
 import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
-import com.mall.seckill.core.service.refund.SeckillRefundStateService;
-import com.mall.trade.service.RefundStockService;
+import com.mall.seckill.api.port.SeckillRefundStatePort;
+import com.mall.trade.api.port.RefundStockPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,16 +53,16 @@ class PaymentServiceTest {
     @Mock
     private RefundNoGenerator refundNoGenerator;
     @Mock
-    private RefundStockService refundStockService;
+    private RefundStockPort refundStockPort;
     @Mock
-    private SeckillRefundStateService seckillRefundStateService;
+    private SeckillRefundStatePort seckillRefundStatePort;
 
     private PaymentService service;
 
     @BeforeEach
     void setUp() {
         service = new PaymentService(payOrderRepository, payRefundRepository, orderGateway,
-                payNoGenerator, refundNoGenerator, refundStockService, seckillRefundStateService,
+                payNoGenerator, refundNoGenerator, refundStockPort, seckillRefundStatePort,
                 TransactionOperations.withoutTransaction());
     }
 
@@ -161,8 +161,8 @@ class PaymentServiceTest {
 
         assertThat(response.refundNo()).isEqualTo("R-1");
         assertThat(response.status()).isEqualTo("SUCCESS");
-        verify(refundStockService).restore(1, ORDER_NO);
-        verify(seckillRefundStateService, never()).schedule(anyString(), anyString());
+        verify(refundStockPort).restore(1, ORDER_NO);
+        verify(seckillRefundStatePort, never()).schedule(anyString(), anyString());
         verify(payRefundRepository).insert("R-1", PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "test");
     }
 
@@ -178,8 +178,8 @@ class PaymentServiceTest {
         RefundResponse response = service.refund(USER_ID, PAY_NO, "test");
 
         assertThat(response.refundNo()).isEqualTo("R-1");
-        verify(refundStockService).restore(PaymentOrderGateway.BIZ_SECKILL, ORDER_NO);
-        verify(seckillRefundStateService).schedule("R-1", ORDER_NO);
+        verify(refundStockPort).restore(PaymentOrderGateway.BIZ_SECKILL, ORDER_NO);
+        verify(seckillRefundStatePort).schedule("R-1", ORDER_NO);
         verify(payRefundRepository).insert("R-1", PAY_NO, PaymentOrderGateway.BIZ_SECKILL,
                 ORDER_NO, USER_ID, AMOUNT, "test");
     }
@@ -194,10 +194,10 @@ class PaymentServiceTest {
         assertThatThrownBy(() -> service.refund(USER_ID, PAY_NO, "test"))
                 .isInstanceOfSatisfying(BizException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_STATUS_ILLEGAL));
-        verify(refundStockService, never()).restore(anyInt(), anyString());
+        verify(refundStockPort, never()).restore(anyInt(), anyString());
         verify(payRefundRepository, never()).insert(anyString(), anyString(), anyInt(), anyString(),
                 anyLong(), any(), anyString());
-        verify(seckillRefundStateService, never()).schedule(anyString(), anyString());
+        verify(seckillRefundStatePort, never()).schedule(anyString(), anyString());
     }
 
     @Test
@@ -209,7 +209,7 @@ class PaymentServiceTest {
 
         assertThat(response.refundNo()).isEqualTo("R-1");
         verify(payOrderRepository, never()).markRefunded(anyString());
-        verify(refundStockService, never()).restore(anyInt(), anyString());
+        verify(refundStockPort, never()).restore(anyInt(), anyString());
     }
 
     @Test

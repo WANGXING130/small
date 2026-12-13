@@ -1,21 +1,20 @@
-package com.mall.close.service;
+package com.mall.seckill.core.service.close;
 
 import com.mall.close.api.CloseResult;
-import com.mall.seckill.core.service.close.SeckillCancelService;
+import com.mall.close.api.port.SeckillOrderClosePort;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import lombok.RequiredArgsConstructor;
 /**
- * 按单号关闭秒杀订单，复用超时关单的用户锁 + DB CAS + Redis 终态。
+ * 秒杀订单关单端口实现，供 close 域调用。
  */
 @Service
 @RequiredArgsConstructor
-public class SeckillOrderCloseService {
+public class SeckillOrderCloseAdapter implements SeckillOrderClosePort {
 
     private final SeckillCancelService cancelService;
 
-
-
+    @Override
     public CloseResult close(String orderNo) {
         return cancelService.cancelOne(orderNo);
     }

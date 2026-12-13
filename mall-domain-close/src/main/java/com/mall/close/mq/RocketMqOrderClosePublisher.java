@@ -2,7 +2,6 @@ package com.mall.close.mq;
 
 import com.mall.close.event.OrderCreatedEvent;
 import com.mall.infra.properties.CloseProperties;
-import com.mall.seckill.core.properties.SeckillProperties;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
 import org.apache.rocketmq.client.producer.SendResult;
 import org.apache.rocketmq.client.producer.SendStatus;
@@ -32,7 +31,6 @@ public class RocketMqOrderClosePublisher
     private static final String TAG = "CLOSE";
     private static final long START_RETRY_MILLIS = 30_000L;
 
-    private final SeckillProperties seckillProperties;
     private final CloseProperties closeProperties;
     private volatile DefaultMQProducer producer;
     private volatile long nextStartAttemptAt;
@@ -71,7 +69,7 @@ public class RocketMqOrderClosePublisher
 
             DefaultMQProducer created = new DefaultMQProducer(
                     closeProperties.getProducerGroup());
-            created.setNamesrvAddr(seckillProperties.getMq().getNamesrv());
+            created.setNamesrvAddr(closeProperties.getNamesrv());
             created.setSendMsgTimeout(3000);
             created.setRetryTimesWhenSendFailed(1);
             try {
