@@ -1,7 +1,6 @@
 package com.mall.payment.repository.mapper;
 
 import com.mall.payment.entity.PayOrder;
-import com.mall.payment.entity.PaymentAnomaly;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -30,7 +29,9 @@ public interface PayOrderMapper {
 
     int markRefunded(@Param("payNo") String payNo);
 
-    int closeStalePending(@Param("limit") int limit);
+    int markClosed(@Param("payNo") String payNo);
 
-    List<PaymentAnomaly> findPaidAnomalies(@Param("limit") int limit);
+    List<PayOrder> findPendingAfter(@Param("afterId") long afterId, @Param("limit") int limit);
+
+    List<PayOrder> findPaidAfter(@Param("afterId") long afterId, @Param("limit") int limit);
 }

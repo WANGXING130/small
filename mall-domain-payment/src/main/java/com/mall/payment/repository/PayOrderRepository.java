@@ -1,7 +1,6 @@
 package com.mall.payment.repository;
 
 import com.mall.payment.entity.PayOrder;
-import com.mall.payment.entity.PaymentAnomaly;
 import com.mall.payment.repository.mapper.PayOrderMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -49,17 +48,18 @@ public class PayOrderRepository {
         return mapper.markRefunded(payNo);
     }
 
-    /**
-     * 关闭僵尸待支付单：业务订单已取消/已支付/已过期或不存在。
-     */
-    public int closeStalePending(int limit) {
-        return mapper.closeStalePending(limit);
+    public int markClosed(String payNo) {
+        return mapper.markClosed(payNo);
     }
 
     /**
-     * 对账：已支付但业务订单不是已支付状态（含订单缺失）。
+     * 对账游标分页：按 id 递增扫描，避免固定扫描前 N 条导致饥饿。
      */
-    public List<PaymentAnomaly> findPaidAnomalies(int limit) {
-        return mapper.findPaidAnomalies(limit);
+    public List<PayOrder> findPendingAfter(long afterId, int limit) {
+        return mapper.findPendingAfter(afterId, limit);
+    }
+
+    public List<PayOrder> findPaidAfter(long afterId, int limit) {
+        return mapper.findPaidAfter(afterId, limit);
     }
 }

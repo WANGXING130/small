@@ -46,35 +46,25 @@
         ]]>
     </update>
 
-    <update id="closeStalePending">
+    <update id="markClosed">
         <![CDATA[
-        UPDATE pay_order SET status = 2 WHERE status = 0 AND id IN (
-          SELECT id FROM (
-            SELECT p.id FROM pay_order p
-            LEFT JOIN oms_order o ON p.biz_type = 1 AND o.order_no = p.order_no
-            LEFT JOIN seckill_order s ON p.biz_type = 2 AND s.order_no = p.order_no
-            WHERE p.status = 0 AND (
-              (p.biz_type = 1 AND (o.order_no IS NULL OR o.status <> 0
-                OR o.expire_time <= NOW(3)))
-              OR (p.biz_type = 2 AND (s.order_no IS NULL OR s.status <> 0
-                OR s.expire_time <= NOW(3)))
-            ) ORDER BY p.id LIMIT #{limit}
-          ) stale
-        )
+        UPDATE pay_order SET status = 2 WHERE pay_no = #{payNo} AND status = 0
         ]]>
     </update>
 
-    <select id="findPaidAnomalies" resultType="com.mall.payment.entity.PaymentAnomaly">
+    <select id="findPendingAfter" resultType="com.mall.payment.entity.PayOrder">
         <![CDATA[
-        SELECT p.pay_no, p.biz_type, p.order_no, p.amount,
-               CASE p.biz_type WHEN 1 THEN o.status ELSE s.status END AS order_status
-        FROM pay_order p
-        LEFT JOIN oms_order o ON p.biz_type = 1 AND o.order_no = p.order_no
-        LEFT JOIN seckill_order s ON p.biz_type = 2 AND s.order_no = p.order_no
-        WHERE p.status = 1 AND (
-          (p.biz_type = 1 AND (o.order_no IS NULL OR o.status <> 1))
-          OR (p.biz_type = 2 AND (s.order_no IS NULL OR s.status <> 1))
-        ) ORDER BY p.id LIMIT #{limit}
+        SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at
+        FROM pay_order WHERE status = 0 AND id > #{afterId}
+        ORDER BY id LIMIT #{limit}
+        ]]>
+    </select>
+
+    <select id="findPaidAfter" resultType="com.mall.payment.entity.PayOrder">
+        <![CDATA[
+        SELECT id, pay_no, biz_type, order_no, user_id, amount, status, paid_at, created_at
+        FROM pay_order WHERE status = 1 AND id > #{afterId}
+        ORDER BY id LIMIT #{limit}
         ]]>
     </select>
 </mapper>
