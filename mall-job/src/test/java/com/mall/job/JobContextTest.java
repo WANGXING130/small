@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.flyway.enabled=false",
         "seckill.attempt.startup-check=false",
         "seckill.mq.enabled=false",
+        "seckill.close.mq-enabled=false",
         "seckill.job.mode=none"
 })
 class JobContextTest {

@@ -27,6 +27,12 @@ public class SeckillJobHandlers {
         XxlJobHelper.log("pending recovered={}", count);
     }
 
+    @XxlJob("orderCloseOutboxRelay")
+    public void relayCloseOutbox() {
+        int count = tasks.relayCloseOutbox();
+        XxlJobHelper.log("order close outbox relayed={}", count);
+    }
+
     @XxlJob("seckillAttemptCleanup")
     public void cleanupSeckillAttempts() {
         int count = tasks.cleanupSeckillAttempts();

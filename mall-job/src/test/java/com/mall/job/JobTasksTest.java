@@ -1,5 +1,6 @@
 package com.mall.job;
 
+import com.mall.close.outbox.CloseOutboxRelayService;
 import com.mall.infra.properties.CloseProperties;
 import com.mall.infra.properties.JobProperties;
 import com.mall.infra.properties.PaymentProperties;
@@ -44,6 +45,8 @@ class JobTasksTest {
     private SeckillAttemptCleanupService attemptCleanupService;
     @Mock
     private TradeReconcileService tradeReconcileService;
+    @Mock
+    private CloseOutboxRelayService closeOutboxRelayService;
 
     private final SeckillProperties seckillProperties = new SeckillProperties();
     private final PaymentProperties paymentProperties = new PaymentProperties();
@@ -56,8 +59,8 @@ class JobTasksTest {
     void setUp() {
         tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
                 pendingRecoveryService, paymentReconcileService, seckillRefundStateService,
-                attemptCleanupService, tradeReconcileService, seckillProperties,
-                paymentProperties, jobProperties, closeProperties, registry);
+                attemptCleanupService, tradeReconcileService, closeOutboxRelayService,
+                seckillProperties, paymentProperties, jobProperties, closeProperties, registry);
     }
 
     @Test
@@ -125,6 +128,18 @@ class JobTasksTest {
         assertThat(registry.find("seckill_job_events_total")
                 .tag("event", "seckill_attempt_cleaned").counter().count())
                 .isEqualTo(3.0);
+    }
+
+    @Test
+    void shouldRelayCloseOutbox() {
+        when(closeOutboxRelayService.relay(closeProperties.getOutboxBatch())).thenReturn(2);
+
+        int count = tasks.relayCloseOutbox();
+
+        assertThat(count).isEqualTo(2);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "close_outbox_relayed").counter().count())
+                .isEqualTo(2.0);
     }
 
     @Test

@@ -1,6 +1,6 @@
 package com.mall.seckill.service;
 
-import com.mall.close.mq.OrderCloseEventPublisher;
+import com.mall.close.api.port.OrderCloseEventOutboxPort;
 import com.mall.payment.service.PaymentService;
 import com.mall.seckill.core.mq.SeckillMessagePublisher;
 import com.mall.seckill.core.service.close.SeckillCancelService;
@@ -34,7 +34,7 @@ class SeckillServiceContextTest {
     private PaymentService paymentService;
 
     @Autowired
-    private OrderCloseEventPublisher orderCloseEventPublisher;
+    private OrderCloseEventOutboxPort orderCloseOutboxPort;
 
     @Autowired
     private SeckillMessagePublisher seckillMessagePublisher;
@@ -46,7 +46,7 @@ class SeckillServiceContextTest {
     void contextLoads() {
         assertThat(normalOrderService).isNotNull();
         assertThat(paymentService).isNotNull();
-        assertThat(orderCloseEventPublisher).isNotNull();
+        assertThat(orderCloseOutboxPort).isNotNull();
         assertThat(seckillMessagePublisher).isNotNull();
 
         assertThat(context.getBeanProvider(SeckillCancelService.class).getIfAvailable()).isNull();

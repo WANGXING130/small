@@ -37,6 +37,18 @@ public class SeckillJobScheduler {
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.close.outbox-interval-ms:5000}")
+    public void relayCloseOutbox() {
+        try {
+            int count = tasks.relayCloseOutbox();
+            if (count > 0) {
+                log.info("order close outbox relay finished, sent={}", count);
+            }
+        } catch (Exception e) {
+            log.error("order close outbox relay job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.attempt.clean-interval-ms:3600000}")
     public void cleanupSeckillAttempts() {
         try {

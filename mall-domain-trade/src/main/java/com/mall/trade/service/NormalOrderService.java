@@ -1,5 +1,6 @@
 package com.mall.trade.service;
 
+import com.mall.close.api.port.OrderCloseEventOutboxPort;
 import com.mall.close.event.OrderCreatedEvent;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
@@ -15,7 +16,6 @@ import com.mall.trade.entity.ProductSku;
 import com.mall.trade.exception.DuplicateClientRequestException;
 import com.mall.trade.repository.NormalOrderRepository;
 import com.mall.trade.repository.ProductSkuRepository;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,7 +45,7 @@ public class NormalOrderService {
     private final NormalOrderRepository orderRepository;
     private final TradeOrderNoGenerator orderNoGenerator;
     private final OrderProperties orderProperties;
-    private final ApplicationEventPublisher eventPublisher;
+    private final OrderCloseEventOutboxPort orderCloseOutboxPort;
     private final TransactionOperations transactionOperations;
 
 
@@ -100,7 +100,7 @@ public class NormalOrderService {
 
         NormalOrder order = new NormalOrder(0L, orderNo, clientRequestId, userId, 1, total, total,
                 OrderStatus.PENDING_PAYMENT.getCode(), expireTime);
-        eventPublisher.publishEvent(new OrderCreatedEvent(orderNo,
+        orderCloseOutboxPort.append(new OrderCreatedEvent(orderNo,
                 OrderCreatedEvent.BIZ_NORMAL, expireTime));
         return toResponse(order, items, OrderStatus.PENDING_PAYMENT);
     }

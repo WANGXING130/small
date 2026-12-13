@@ -29,6 +29,10 @@
         </dependency>
         <dependency>
             <groupId>com.mall</groupId>
+            <artifactId>mall-domain-close</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mall</groupId>
             <artifactId>mall-domain-trade</artifactId>
         </dependency>
         <dependency>

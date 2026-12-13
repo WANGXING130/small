@@ -1,5 +1,6 @@
 package com.mall.trade.service;
 
+import com.mall.close.api.port.OrderCloseEventOutboxPort;
 import com.mall.close.event.OrderCreatedEvent;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
@@ -19,7 +20,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -57,7 +57,7 @@ class NormalOrderServiceTest {
     @Mock
     private TradeOrderNoGenerator orderNoGenerator;
     @Mock
-    private ApplicationEventPublisher eventPublisher;
+    private OrderCloseEventOutboxPort orderCloseOutboxPort;
 
     private final OrderProperties properties = new OrderProperties();
     private final CreateNormalOrderRequest request = new CreateNormalOrderRequest(
@@ -68,7 +68,7 @@ class NormalOrderServiceTest {
     @BeforeEach
     void setUp() {
         service = new NormalOrderService(productSkuRepository, inventoryStockService,
-                orderRepository, orderNoGenerator, properties, eventPublisher,
+                orderRepository, orderNoGenerator, properties, orderCloseOutboxPort,
                 TransactionOperations.withoutTransaction());
     }
 
@@ -88,7 +88,7 @@ class NormalOrderServiceTest {
         verify(orderRepository).insert(eq("N-1"), eq("req-1"), eq(USER_ID), eq(1),
                 eq(new BigDecimal("39.80")), eq(new BigDecimal("39.80")), eq(0), any(LocalDateTime.class));
         verify(orderRepository).insertItem("N-1", SKU_ID, 2, new BigDecimal("19.90"));
-        verify(eventPublisher).publishEvent(any(OrderCreatedEvent.class));
+        verify(orderCloseOutboxPort).append(any(OrderCreatedEvent.class));
     }
 
     @Test
