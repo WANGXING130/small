@@ -26,4 +26,11 @@ public class StockAllocationRepository {
     public boolean existsUnrecycledBySku(long skuId) {
         return mapper.countUnrecycledBySku(skuId) > 0;
     }
+
+    /**
+     * 活动回收/取消后标记其划拨记录，供后续库存重置检查使用。
+     */
+    public int markRecycledByActivity(long activityId) {
+        return mapper.markRecycledByActivity(activityId);
+    }
 }

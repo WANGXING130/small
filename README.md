@@ -26,7 +26,7 @@ seckill-mall
 ├── mall-job                 本地调度 / XXL-Job 执行器、对账、关单、恢复、回收
 ├── deploy/                  RocketMQ 配置
 ├── scripts                  冒烟、压测、演练脚本
-└── docs                     设计、DCL 说明、历史方案
+└── docs                     当前文档索引、设计说明、历史归档
 ```
 
 配置分组：`seckill.*`（mq/token/cancel/state/lock/pending/attempt）保留在 `mall-domain-seckill` 的 `SeckillProperties`；`seckill.order`、`seckill.close`、`seckill.payment`、`seckill.job` 拆到 `mall-infra` 的 `OrderProperties`、`CloseProperties`、`PaymentProperties`、`JobProperties`，由 `InfraPropertiesConfiguration` 统一注册。
@@ -62,11 +62,11 @@ java -jar mall-job/target/mall-job-1.0.0-SNAPSHOT.jar
 > 锁使用独立的单节点 Redis `6380`（容器 `redis-lock`），主 Redis `6379` 继续存 stock/state/pending/token。
 > 锁 Redis 不做 HA、不持久化；它不可用时锁获取失败，由 DB 唯一键和状态机兜底。
 
-> 迁移已压缩为 `V1__init_schema.sql`（V2 关单死信表、V3 登录用户表、V4 秒杀退款状态修复任务、V5 移除演示账号、V6 秒杀 attempt 抢占表、V7 attempt 清理索引、V8 attempt 活动清理索引）。从旧版本升级需重建数据库：
+> 迁移使用 Flyway：V1 建表、V2 关单死信、V3 登录用户、V4 退款任务、V5 移除演示账号、V6 attempt 表、V7/V8 索引、V9 边界标志。从旧版本升级需重建数据库：
 > `DROP DATABASE seckill_db; CREATE DATABASE seckill_db;`，或 `docker compose down -v`，
-> 否则 Flyway 会因历史版本文件缺失而校验失败。
+> 否则 Flyway 会因历史版本文件缺失/校验失败。
 
-> V6/V7/V8 只由 `mall-seckill-service` 的 Flyway 执行；consumer/job 的 Flyway 为 false，部署时先启动 service 完成迁移，再启动 consumer/job。consumer/job 启动时会校验 `seckill_attempt` 实际列。
+> V6-V9 只由 `mall-seckill-service` 的 Flyway 执行；consumer/job 的 Flyway 为 false，部署时先启动 service 完成迁移，再启动 consumer/job。consumer/job 启动时会校验 `seckill_attempt` 实际列。
 
 ### 2.1 登录与鉴权
 
@@ -107,7 +107,7 @@ Authorization: Bearer <token>
 | 读修复 | 查询发现 PENDING 超时，直接查 DB 活跃订单并补状态 |
 | 关单 | 与消费者共用用户+SKU 锁；支持 `PENDING -> CANCELLED` 并回补库存；DB 是最终事实，Redis 终态 best-effort，查询按 DB 兜底 |
 
-详细流程见 `docs/DCL版-实施说明.md`。
+详细流程见 `docs/seckill.md`。
 
 ### 3.1 普通下单与库存划拨
 
@@ -119,7 +119,7 @@ Authorization: Bearer <token>
 - 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；支持可选 `clientRequestId` 幂等，重试不会重复划拨；
 - 普通下单和秒杀共享商品主数据，但库存通过划拨隔离。
 
-详细见 `docs/普通下单与库存划拨-实施说明.md`。
+详细见 `docs/trade.md`。
 
 ## 4. 演示
 
@@ -127,7 +127,7 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-12，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分、显式装配、角色切片、全量 MyBatis 迁移与 Lombok 收敛后）：**275 个用例（244 个单测 + 31 个 Testcontainers）**；本地无 Docker 时 31 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
+本地验证（2026-12-12，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分、显式装配、角色切片、全量 MyBatis 迁移与 Lombok 收敛后）：**280 个用例（249 个单测 + 31 个 Testcontainers）**；本地无 Docker 时 31 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
 另含 31 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀 mapper SQL 与 record 构造映射；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
 
@@ -139,7 +139,8 @@ CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dap
 
 - redis 基础设施不得依赖 seckill service；
 - 各域不得直接访问其他域的 repository/entity；
-- `@Transactional` 只能出现在 service/tx/admin 层，`JdbcTemplate` 与 MyBatis mapper 只能出现在 repository 层；
+- `@Transactional` 只能出现在 service/tx/admin 层，`JdbcTemplate` 与 MyBatis mapper 只能出现在 repository 层，mapper 只能被 repository 适配器使用；
+- `TableOwnershipTest` 解析所有 mapper XML，按 `table-ownership.properties` 校验表归属；B-02/B-03 已用本地标志消除跨域 JOIN，当前仅剩支付对账 JOIN 订单表（B-01）一处显式豁免，修复后删除；
 - controller 只允许放在 `controller` 包。
 
 跨域访问已收敛到 service/port：
@@ -328,7 +329,7 @@ docker compose --profile monitoring up -d prometheus alertmanager
 - **消息语义**：延迟关单消息只携带 `orderNo`，消费者以 DB 为准；消费失败重投，耗尽进 DLQ；Job 始终兜底。
 - **退款回补顺序**：先锁库存行 → 写 `REFUND:<orderNo>:<skuId>` 流水 → 条件回补库存；流水冲突即幂等跳过。
 
-## 10. 下一步
+## 10. 生产部署下一步
 
 1. 按需扩展真实支付渠道、退款回调与账单对账；
 2. 补 DB/state/库存对账修复；
@@ -337,13 +338,13 @@ docker compose --profile monitoring up -d prometheus alertmanager
 
 ## 11. 相关文档
 
-- `docs/DCL版-实施说明.md`（当前秒杀链路）
-- `docs/普通下单与库存划拨-实施说明.md`（当前普通链路）
-- `docs/支付与对账-实施说明.md`（mock 支付、回调、退款、对账）
-- `docs/XXL-Job与监控告警-实施说明.md`（调度双模式、指标、告警）
-- `docs/延迟关单-实施说明.md`（延迟消息主关单 + Job 兜底）
-- `docs/交易对账-实施说明.md`（交易/库存报告型对账）
-- `docs/鉴权-实施说明.md`（JWT、角色；限流后续在网关实现）
-- `docs/方案A-实施说明.md`（历史）
-- `docs/秒杀商城系统设计文档.md`
-- `docs/P0-04-技术验证报告.md`
+- `docs/README.md`（文档索引：当前实现 / 历史归档）
+- `docs/architecture.md`（当前模块、数据模型、核心不变量）
+- `docs/seckill.md`（DCL 秒杀链路）
+- `docs/trade.md`（普通下单、库存、划拨）
+- `docs/payment.md`（mock 支付、退款、支付对账）
+- `docs/close.md`（延迟关单、活动取消与库存回收）
+- `docs/operations.md`（Job 调度、监控告警、交易/库存对账）
+- `docs/auth.md`（JWT、角色与 Actuator 授权）
+- `docs/seckill-evolution.md`（秒杀链路 V1 → V2 → DCL 演进）
+- `docs/history/`（方案 A、初始设计与排期，仅历史参考）

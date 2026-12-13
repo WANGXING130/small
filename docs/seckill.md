@@ -1,11 +1,21 @@
-# DCL 版实施说明
+# DCL 秒杀链路
 
-| 项目 | 内容 |
-|---|---|
-| 版本 | v1.1 |
-| 日期 | 2026-12-10 |
-| 状态 | 当前实现 |
-| 取代 | 《方案 A 实施说明》中的 lock/processed Set/失败回查/补偿重投部分 |
+> 状态：当前实现
+> 最后更新：2026-12-12
+> 关联代码：`mall-domain-seckill`、`mall-seckill-consumer`、`mall-job`
+> 关联文档：[architecture.md](architecture.md)、[close.md](close.md)、[seckill-evolution.md](seckill-evolution.md)
+
+DCL（Double-Check Locking）版是对方案 A 的收敛：保留用户+SKU 锁和 processed Set，去掉 MQ 重试/自动回滚，改用 `seckill_attempt` 唯一键 + 恢复 Job 做有界收敛。
+
+## 版本演进
+
+| 代际 | 核心 | 为什么替换 |
+|---|---|---|
+| V1 | 客户端 `requestId` + 永久唯一键 + 发送失败回滚 | 幂等权在客户端；ACK 超时可能已投递；取消后不能重抢 |
+| V2 | 服务端 `attempt` + 状态机 + pending；发送失败保持 PENDING | 能区分新旧尝试；允许取消重抢；减少重复 DB 事务 |
+| 当前 DCL | `seckill_attempt` 唯一键仲裁 + 恢复 Job；无 MQ 重试/自动回滚 | 解决 commit 未知和消费者/Job 竞态；失败路径可证明、收敛有界 |
+
+完整原因和取舍见 [seckill-evolution.md](seckill-evolution.md)。
 
 ---
 
@@ -157,7 +167,7 @@ state/processed 是 key 级 TTL：`markRefunded`、修复和 supersede 脚本只
 - 活跃订单的 `attempt_id` 与当前 attempt 不一致时，走 `supersede`（回补多余预占 + 写回旧订单终态），不按当前 attempt 写 SUCCESS；
 - 消费者 Handler、恢复 Job、结果查询和下单幂等判断都会读取 attempt，避免 DB 已 FAILED 而 API 长期 PENDING。
 
-建单事务 `timeout=5` 是语句级超时：JdbcTemplate 会按剩余事务时间设置 queryTimeout，但连接获取/提交/GC 不在其中。单体阶段不把 `innodb_lock_wait_timeout=3` 设到共享数据源，避免误伤关单/支付/对账；拆出秒杀服务后由秒杀自己的 DataSource 设置。正确性仍由 attempt 唯一键保证；commit 结果未知时 claimFailed 会读回已提交的 ORDERED，只有 claim 自身写不进去才保留 PENDING。恢复 Job 扫描间隔 60 秒，不再重投，最坏收敛约 `timeout + scan-interval`（~75s）。
+建单事务 `timeout=5` 是语句级超时：MyBatis-Spring 会按剩余事务时间设置 JDBC Statement 的 queryTimeout，但连接获取/提交/GC 不在其中。单体阶段不把 `innodb_lock_wait_timeout=3` 设到共享数据源，避免误伤关单/支付/对账；拆出秒杀服务后由秒杀自己的 DataSource 设置。正确性仍由 attempt 唯一键保证；commit 结果未知时 claimFailed 会读回已提交的 ORDERED，只有 claim 自身写不进去才保留 PENDING。恢复 Job 扫描间隔 60 秒，不再重投，最坏收敛约 `timeout + scan-interval`（~75s）。
 
 V6/V7/V8 只由 `mall-seckill-service` 的 Flyway 执行；consumer/job 的 Flyway 为 false，部署时必须先启动 service 完成迁移，再启动 consumer/job，并确认应用账号对 `seckill_attempt` 有 SELECT/INSERT 权限。consumer/job 启动时会检查实际列（最多等待 60 秒），缺失则启动失败，避免运行期才报错。
 
@@ -171,16 +181,9 @@ V6/V7/V8 只由 `mall-seckill-service` 的 Flyway 执行；consumer/job 的 Flyw
 
 ## 7. 关单
 
-主链路：下单事务提交后向 `ORDER_CLOSE_SECKILL` 发送定时消息（延迟 = `expire_time - now`），由独立 consumer group 消费：
+秒杀关单与消费者共用用户+SKU 锁：DB CAS 取消 + 回补 `seckill_stock` + 写流水；事务成功后 Redis 终态 best-effort 写成 `CANCELLED:orderNo`，失败不回滚 DB，由查询/重复下单按 orderNo 查 DB 兜底。消息丢失/消费者停机由 5 分钟兜底 Job 收敛。
 
-- 获取同一把用户+SKU 锁（与消费者共用）；
-- DB CAS 取消 + DB 库存回补 + 流水；
-- Redis `SUCCESS:orderNo` 或 `PENDING:<attempt>` → `CANCELLED:orderNo` + 库存回补 + `ZREM pending`；
-- 拿不到锁返回 RETRY，消费失败重投，重试耗尽进入 DLQ 并落 `order_close_dead`；
-- DB CAS + 库存回补成功后，Redis 终态只做一次 best-effort 写入；失败记录 `seckill_cancel_state_write_error_total`（告警 `SeckillCancelStateWriteError`），不回滚 DB、不重试、不做补偿扫描。
-- 结果查询和重复下单按 state 的 orderNo 查 DB（走 `uk_order_no`）：DB 已是 CANCELLED/REFUNDED 时返回 DB 状态，并 best-effort 修复 Redis；FAILED/无 orderNo 不查 DB。
-
-兜底：Job 每 5 分钟扫描“过期超过 60s 仍未关闭”的订单，复用同一套 `SeckillCancelService.cancelOne`；Redis 终态写失败由读路径按 DB 事实兜底。消息丢失/消费者停机时最长约 6 分钟收敛（5 分钟扫描间隔 + 60s grace）。详见 [延迟关单-实施说明](延迟关单-实施说明.md)。
+完整流程、DLQ 和活动回收见 [close.md](close.md)。
 
 ---
 
@@ -235,28 +238,18 @@ seckill:
 
 ---
 
-## 10. 本地验证（2026-12-10）
+## 10. 验证与架构护栏
 
-- `mvn test`：**244 个单元测试 + 31 个 Testcontainers**（共 275 个用例；本地无 Docker 时集成测试自动跳过，CI 全量执行；全部仓储已迁移 MyBatis mapper，构造器注入统一为 Lombok `@RequiredArgsConstructor`）；新增 Redis Lua 集成测试覆盖 state TTL 只延长、旧 attempt 预占回补、supersede；RedisIdWorker 覆盖秒级位布局、并发唯一性、跨日序列、计数器 TTL 与溢出保护；关单读路径覆盖 Redis 终态与 DB 不一致时按 orderNo 查 DB 兜底并修复 Redis，FAILED 不查 DB；新增 ArchUnit 架构护栏、跨域 port 提取与应用装配冒烟测试；
-- 真实 Redis 上验证修复 Lua 五个分支：缺失态回补、重复执行不重复回补、state 已存在跳过、补写 `SUCCESS`、stock key 缺失返回 2 不重建；
-- **消息丢失恢复演练（简化前基线）**：停 broker → 下单返回 PENDING（DB 0 单、stock−1、pending 成员在）→ 启动 broker → Job 按 DB 事实收敛；简化后不再重投，预期为到期 claim FAILED、回补库存，用户可重试；终态后 pending 清空、processed Set 命中；
-- 回归：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）通过；普通下单/超时关单/库存回收未改动。
+- 全量测试命令和统计见根 [README](../README.md)；Lua/Redis 集成测试覆盖 state TTL、supersede、attempt 归属和关单读修复；
+- ArchUnit + 三应用装配测试随 `mvn test` 执行：跨域 repository/entity 访问、`@Transactional`/mapper 位置、controller 包边界都是硬规则；
+- 跨域访问通过 `ProductSkuService`、`PayableOrderPort`、`SeckillOrderQueryPort`、`InventoryAllocationPort` 等 port 收敛。
 
-### 10.1 架构护栏
+## 11. 相关文档
 
-`ArchitectureBoundaryTest`（ArchUnit）随 `mall-seckill-service` 测试执行，跨域 repository/entity 访问是硬规则：
-
-- `seckill.core.redis` 不得依赖 `seckill.core.service`；
-- 各域不得直接访问其他域的 repository/entity；
-- `@Transactional` 方法只能在 service/tx 层，`JdbcTemplate` 只能在 repository 层，controller 只能在 web 层。
-
-跨域访问已收敛到 service/port：
-
-- `ProductSkuService`（trade）替代商品 SKU repository；
-- `PayableOrderPort`（`payment.api`）由普通/秒杀订单适配器实现，`PaymentOrderGateway` 不再直连 repository；
-- `SeckillOrderQueryPort`（`seckill.api`）供 `RefundStockService` 读取 sku/quantity；
-- `InventoryAllocationPort`（`trade.api`）负责库存回收回补普通库存；
-- `NormalOrderCloseService` 归入 trade，`CloseResult` 移到 `close.api`。
+- 当前架构与核心不变量：[architecture.md](architecture.md)
+- 关单、DLQ、活动回收：[close.md](close.md)
+- 普通下单与库存划拨：[trade.md](trade.md)
+- 版本演进（V1 → V2 → DCL）：[seckill-evolution.md](seckill-evolution.md)
 
 ---
 

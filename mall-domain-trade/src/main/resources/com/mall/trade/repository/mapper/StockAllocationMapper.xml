@@ -12,9 +12,15 @@
 
     <select id="countUnrecycledBySku" resultType="int">
         <![CDATA[
-        SELECT COUNT(*) FROM stock_allocation sa
-        JOIN seckill_activity a ON a.id = sa.activity_id
-        WHERE sa.sku_id = #{skuId} AND sa.direction = 1 AND a.stock_recycled = 0
+        SELECT COUNT(*) FROM stock_allocation
+        WHERE sku_id = #{skuId} AND direction = 1 AND recycled = 0
         ]]>
     </select>
+
+    <update id="markRecycledByActivity">
+        <![CDATA[
+        UPDATE stock_allocation SET recycled = 1
+        WHERE activity_id = #{activityId} AND direction = 1 AND recycled = 0
+        ]]>
+    </update>
 </mapper>

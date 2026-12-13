@@ -141,10 +141,10 @@ class TradeRepositoryMyBatisIntegrationTest {
 
     @Test
     void shouldMapStockAllocationAndFlow() {
-        jdbc.update("INSERT INTO seckill_activity(id, stock_recycled) VALUES (1, 0)");
         allocations.insert(1L, 9L, "ALLOC-1", 1, 5);
         assertThat(allocations.existsUnrecycledBySku(9L)).isTrue();
-        jdbc.update("UPDATE seckill_activity SET stock_recycled = 1 WHERE id = 1");
+
+        assertThat(allocations.markRecycledByActivity(1L)).isEqualTo(1);
         assertThat(allocations.existsUnrecycledBySku(9L)).isFalse();
 
         stockFlows.insert(9L, "N-1", 1, 1, 10, 9, "deduct");
@@ -225,15 +225,9 @@ class TradeRepositoryMyBatisIntegrationTest {
                   direction TINYINT NOT NULL,
                   quantity INT NOT NULL,
                   status TINYINT NOT NULL DEFAULT 0,
+                  recycled TINYINT NOT NULL DEFAULT 0,
                   PRIMARY KEY (id),
                   UNIQUE KEY uk_biz_no (biz_no)
-                ) ENGINE=InnoDB
-                """);
-        jdbc.execute("""
-                CREATE TABLE seckill_activity (
-                  id BIGINT UNSIGNED NOT NULL,
-                  stock_recycled TINYINT NOT NULL DEFAULT 0,
-                  PRIMARY KEY (id)
                 ) ENGINE=InnoDB
                 """);
     }

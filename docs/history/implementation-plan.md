@@ -1,3 +1,6 @@
+> **历史文档（2026-11）**：初始实施排期，不代表当前实现。
+> 当前架构见 [../architecture.md](../architecture.md)，文档入口见 [../README.md](../README.md)。
+
 # 秒杀商城实施执行计划
 
 > **当前实现为 DCL 简化版**：MQ 不重试、无 pending 补偿/自动回滚；Phase 2 中相关补偿/重试条目以《DCL 版实施说明》为准。

@@ -44,6 +44,7 @@ public class SeckillStockRecycleTxService {
         List<SeckillStock> lockedStocks = stockRepository.findAllForUpdate(activityId);
         if (lockedStocks.isEmpty()) {
             activityRepository.markRecycled(activityId);
+            inventoryAllocationPort.markAllocationRecycled(activityId);
             return List.of();
         }
 
@@ -56,6 +57,7 @@ public class SeckillStockRecycleTxService {
         if (rows == 0) {
             return List.of();
         }
+        inventoryAllocationPort.markAllocationRecycled(activityId);
         return releaseStock(activityId, lockedStocks, "RECYCLE", "秒杀库存回收", "活动结束库存回收");
     }
 
@@ -82,6 +84,7 @@ public class SeckillStockRecycleTxService {
         if (rows == 0) {
             return List.of();
         }
+        inventoryAllocationPort.markAllocationRecycled(activityId);
         return releaseStock(activityId, lockedStocks, "CANCEL", "活动取消库存释放", "活动取消库存释放");
     }
 

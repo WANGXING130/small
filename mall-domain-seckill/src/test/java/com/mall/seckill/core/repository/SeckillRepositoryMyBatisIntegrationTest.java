@@ -215,6 +215,7 @@ class SeckillRepositoryMyBatisIntegrationTest {
                   recycled_at DATETIME(3) NULL,
                   pay_timeout_sec INT NOT NULL DEFAULT 900,
                   release_quota_on_cancel TINYINT NOT NULL DEFAULT 1,
+                  allocated TINYINT NOT NULL DEFAULT 0,
                   PRIMARY KEY (id),
                   UNIQUE KEY uk_request_id (request_id)
                 ) ENGINE=InnoDB
@@ -307,6 +308,7 @@ class SeckillRepositoryMyBatisIntegrationTest {
                   direction TINYINT NOT NULL,
                   quantity INT NOT NULL,
                   status TINYINT NOT NULL DEFAULT 0,
+                  recycled TINYINT NOT NULL DEFAULT 0,
                   PRIMARY KEY (id),
                   UNIQUE KEY uk_biz_no (biz_no)
                 ) ENGINE=InnoDB

@@ -55,6 +55,13 @@ class InventoryAllocationServiceTest {
     }
 
     @Test
+    void shouldMarkAllocationRecycled() {
+        service.markAllocationRecycled(ACTIVITY_ID);
+
+        verify(allocationRepository).markRecycledByActivity(ACTIVITY_ID);
+    }
+
+    @Test
     void shouldRejectWhenStockRowMissing() {
         when(stockRepository.restore(SKU_ID, 5)).thenReturn(0);
 
