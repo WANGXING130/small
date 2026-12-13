@@ -3,9 +3,11 @@ package com.mall.arch;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.w3c.dom.Document;
+import org.w3c.dom.NodeList;
 
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,11 +29,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TableOwnershipTest {
 
-    private static final Pattern NAMESPACE = Pattern.compile("<mapper[^>]*namespace=\"([^\"]+)\"");
     private static final Pattern TABLE = Pattern.compile(
             "(?i)\\b(?:from|join|update|insert\\s+(?:ignore\\s+)?into|delete\\s+from)\\s+`?([a-zA-Z0-9_]+)`?");
     private static final Pattern UPSERT_UPDATE = Pattern.compile(
             "(?i)ON\\s+DUPLICATE\\s+KEY\\s+UPDATE\\s+");
+    private static final List<String> STATEMENT_TAGS = List.of("select", "insert", "update", "delete");
 
     @Test
     void mappersShouldOnlyUseOwnedTables() throws Exception {
@@ -45,10 +47,14 @@ class TableOwnershipTest {
 
         List<String> violations = new ArrayList<>();
         for (Resource resource : resources) {
-            String xml = read(resource);
-            String namespace = namespace(xml);
+            Document document = parse(resource);
+            String namespace = document.getDocumentElement().getAttribute("namespace");
             String domain = domainOf(namespace);
-            for (String table : tables(xml)) {
+            Set<String> tables = tables(document);
+            assertThat(tables)
+                    .as("parsed tables in " + resource.getFilename())
+                    .isNotEmpty();
+            for (String table : tables) {
                 String owner = ownerOf(owned, table);
                 if (owner == null) {
                     violations.add(resource.getFilename() + " (" + namespace + ") references unknown table '"
@@ -107,16 +113,15 @@ class TableOwnershipTest {
         return result;
     }
 
-    private static String read(Resource resource) throws Exception {
+    private static Document parse(Resource resource) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setValidating(false);
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
         try (InputStream in = resource.getInputStream()) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return factory.newDocumentBuilder().parse(in);
         }
-    }
-
-    private static String namespace(String xml) {
-        Matcher matcher = NAMESPACE.matcher(xml);
-        assertThat(matcher.find()).as("mapper namespace").isTrue();
-        return matcher.group(1);
     }
 
     private static String domainOf(String namespace) {
@@ -138,14 +143,19 @@ class TableOwnershipTest {
         throw new AssertionError("unknown mapper domain: " + namespace);
     }
 
-    private static Set<String> tables(String xml) {
+    private static Set<String> tables(Document document) {
         Set<String> tables = new HashSet<>();
-        // 去掉 XML 标签，避免把 <update id="..."> 误判成 UPDATE id
-        String sql = xml.replaceAll("<[^>]+>", " ");
-        sql = UPSERT_UPDATE.matcher(sql).replaceAll(" ");
-        Matcher matcher = TABLE.matcher(sql);
-        while (matcher.find()) {
-            tables.add(matcher.group(1));
+        for (String tag : STATEMENT_TAGS) {
+            NodeList nodes = document.getElementsByTagName(tag);
+            for (int i = 0; i < nodes.getLength(); i++) {
+                String sql = nodes.item(i).getTextContent();
+                // CDATA 已被 DOM 展开为文本；这里只处理 upsert 的 UPDATE 列名误判
+                sql = UPSERT_UPDATE.matcher(sql).replaceAll(" ");
+                Matcher matcher = TABLE.matcher(sql);
+                while (matcher.find()) {
+                    tables.add(matcher.group(1));
+                }
+            }
         }
         return tables;
     }

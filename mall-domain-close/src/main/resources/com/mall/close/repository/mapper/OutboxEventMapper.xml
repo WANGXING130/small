@@ -28,10 +28,10 @@
     <update id="markRetry">
         <![CDATA[
         UPDATE outbox_event
-        SET retry_count = retry_count + 1,
+        SET status = IF(retry_count + 1 >= #{maxAttempts}, 2, 0),
+            retry_count = retry_count + 1,
             next_retry_at = #{nextRetryAt},
-            last_error = #{error},
-            status = IF(retry_count + 1 >= #{maxAttempts}, 2, 0)
+            last_error = #{error}
         WHERE id = #{id} AND status = 0
         ]]>
     </update>

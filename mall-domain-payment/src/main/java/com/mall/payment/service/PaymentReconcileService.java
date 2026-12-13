@@ -34,19 +34,35 @@ public class PaymentReconcileService {
      */
     public int closeStalePending(int limit) {
         int batchLimit = Math.max(1, limit);
-        List<PayOrder> batch = payOrderRepository.findPendingAfter(pendingCursor.get(), batchLimit);
-        advance(pendingCursor, batch, batchLimit);
+        long startCursor = pendingCursor.get();
+        List<PayOrder> batch = payOrderRepository.findPendingAfter(startCursor, batchLimit);
 
         int closed = 0;
+        long lastProcessed = startCursor;
+        boolean failed = false;
         LocalDateTime now = LocalDateTime.now();
         for (PayOrder pay : batch) {
-            Optional<PayableOrder> order = orderGateway.find(pay.bizType(), pay.orderNo());
-            boolean stale = order.isEmpty()
-                    || order.get().status() != 0
-                    || isExpired(order.get(), now);
-            if (stale) {
-                closed += payOrderRepository.markClosed(pay.payNo());
+            try {
+                Optional<PayableOrder> order = orderGateway.find(pay.bizType(), pay.orderNo());
+                boolean stale = order.isEmpty()
+                        || order.get().status() != 0
+                        || isExpired(order.get(), now);
+                if (stale) {
+                    closed += payOrderRepository.markClosed(pay.payNo());
+                }
+                lastProcessed = pay.id();
+            } catch (RuntimeException e) {
+                failed = true;
+                log.error("payment reconcile pending failed, retry from this record. payNo={}",
+                        pay.payNo(), e);
+                break;
             }
+        }
+        // 失败时游标停在最后一条成功记录，保证失败记录下一轮还能被扫到
+        if (failed) {
+            pendingCursor.set(lastProcessed);
+        } else {
+            advance(pendingCursor, batch, batchLimit);
         }
         if (closed > 0) {
             log.info("payment reconcile closed stale pending pays: {}", closed);
@@ -56,31 +72,49 @@ public class PaymentReconcileService {
 
     public PaymentReconcileResult reconcile(int limit) {
         int batchLimit = Math.max(1, limit);
-        List<PayOrder> batch = payOrderRepository.findPaidAfter(paidCursor.get(), batchLimit);
-        advance(paidCursor, batch, batchLimit);
+        long startCursor = paidCursor.get();
+        List<PayOrder> batch = payOrderRepository.findPaidAfter(startCursor, batchLimit);
 
         int anomalies = 0;
         int fixed = 0;
         int needsRefund = 0;
+        long lastProcessed = startCursor;
+        boolean failed = false;
 
         for (PayOrder pay : batch) {
-            Optional<PayableOrder> found = orderGateway.find(pay.bizType(), pay.orderNo());
-            if (found.isPresent() && found.get().status() == 1) {
-                continue;
+            try {
+                Optional<PayableOrder> found = orderGateway.find(pay.bizType(), pay.orderNo());
+                if (found.isPresent() && found.get().status() == 1) {
+                    lastProcessed = pay.id();
+                    continue;
+                }
+                anomalies++;
+                if (found.isPresent() && found.get().status() == 0
+                        && orderGateway.markPaid(pay.bizType(), pay.orderNo())) {
+                    fixed++;
+                    log.warn("payment reconcile auto fixed: payNo={}, orderNo={}, bizType={}",
+                            pay.payNo(), pay.orderNo(), pay.bizType());
+                } else {
+                    needsRefund++;
+                    log.warn("payment reconcile needs manual handling: payNo={}, bizType={}, orderNo={}, "
+                                    + "amount={}, orderStatus={}",
+                            pay.payNo(), pay.bizType(), pay.orderNo(), pay.amount(),
+                            found.map(PayableOrder::status).orElse(null));
+                }
+                lastProcessed = pay.id();
+            } catch (RuntimeException e) {
+                failed = true;
+                log.error("payment reconcile failed, retry from this record. payNo={}",
+                        pay.payNo(), e);
+                break;
             }
-            anomalies++;
-            if (found.isPresent() && found.get().status() == 0
-                    && orderGateway.markPaid(pay.bizType(), pay.orderNo())) {
-                fixed++;
-                log.warn("payment reconcile auto fixed: payNo={}, orderNo={}, bizType={}",
-                        pay.payNo(), pay.orderNo(), pay.bizType());
-            } else {
-                needsRefund++;
-                log.warn("payment reconcile needs manual handling: payNo={}, bizType={}, orderNo={}, "
-                                + "amount={}, orderStatus={}",
-                        pay.payNo(), pay.bizType(), pay.orderNo(), pay.amount(),
-                        found.map(PayableOrder::status).orElse(null));
-            }
+        }
+
+        // 失败时游标停在最后一条成功记录，保证失败记录下一轮还能被扫到
+        if (failed) {
+            paidCursor.set(lastProcessed);
+        } else {
+            advance(paidCursor, batch, batchLimit);
         }
 
         PaymentReconcileResult result = new PaymentReconcileResult(anomalies, fixed, needsRefund);
