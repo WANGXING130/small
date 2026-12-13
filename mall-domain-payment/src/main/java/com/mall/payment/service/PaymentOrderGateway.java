@@ -39,6 +39,11 @@ public class PaymentOrderGateway {
         return Optional.empty();
     }
 
+    public Optional<PayableOrder> find(int bizType, String orderNo) {
+        PayableOrderPort port = portByBizType.get(bizType);
+        return port == null ? Optional.empty() : port.find(orderNo);
+    }
+
     public boolean markPaid(int bizType, String orderNo) {
         PayableOrderPort port = portByBizType.get(bizType);
         return port != null && port.markPaid(orderNo);

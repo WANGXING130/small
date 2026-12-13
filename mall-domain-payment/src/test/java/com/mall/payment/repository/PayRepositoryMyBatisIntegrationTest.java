@@ -2,7 +2,6 @@ package com.mall.payment.repository;
 
 import com.mall.payment.entity.PayOrder;
 import com.mall.payment.entity.PayRefund;
-import com.mall.payment.entity.PaymentAnomaly;
 import com.mall.payment.repository.mapper.PayOrderMapper;
 import com.mall.payment.repository.mapper.PayRefundMapper;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
@@ -13,6 +12,7 @@ import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -23,7 +23,6 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -77,20 +76,6 @@ class PayRepositoryMyBatisIntegrationTest {
                       UNIQUE KEY uk_pay_no (pay_no)
                     ) ENGINE=InnoDB
                     """);
-            statement.execute("""
-                    CREATE TABLE oms_order (
-                      order_no VARCHAR(64) PRIMARY KEY,
-                      status INT NOT NULL,
-                      expire_time DATETIME(3) NOT NULL
-                    ) ENGINE=InnoDB
-                    """);
-            statement.execute("""
-                    CREATE TABLE seckill_order (
-                      order_no VARCHAR(64) PRIMARY KEY,
-                      status INT NOT NULL,
-                      expire_time DATETIME(3) NOT NULL
-                    ) ENGINE=InnoDB
-                    """);
         }
 
         DataSource dataSource = new UnpooledDataSource("com.mysql.cj.jdbc.Driver",
@@ -102,6 +87,16 @@ class PayRepositoryMyBatisIntegrationTest {
         configuration.addMapper(PayOrderMapper.class);
         configuration.addMapper(PayRefundMapper.class);
         factory = new SqlSessionFactoryBuilder().build(configuration);
+    }
+
+    @BeforeEach
+    void cleanTables() throws Exception {
+        try (Connection connection = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM pay_order");
+            statement.executeUpdate("DELETE FROM pay_refund");
+        }
     }
 
     @Test
@@ -149,61 +144,32 @@ class PayRepositoryMyBatisIntegrationTest {
     }
 
     @Test
-    void shouldCloseStalePendingOnly() throws Exception {
+    void shouldPagePendingAndPaidOrdersAndMarkClosed() {
         try (SqlSession session = factory.openSession(true)) {
             PayOrderMapper mapper = session.getMapper(PayOrderMapper.class);
-            mapper.insert("P-MISSING", 1, "N-MISSING", 1L, new BigDecimal("1.00"));
-            mapper.insert("P-CLOSED", 1, "N-CLOSED", 1L, new BigDecimal("1.00"));
-            mapper.insert("P-EXPIRED", 1, "N-EXPIRED", 1L, new BigDecimal("1.00"));
-            mapper.insert("P-VALID", 1, "N-VALID", 1L, new BigDecimal("1.00"));
-        }
-        try (Connection connection = DriverManager.getConnection(
-                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate("INSERT INTO oms_order(order_no, status, expire_time) "
-                    + "VALUES ('N-CLOSED', 2, NOW(3) + INTERVAL 1 HOUR)");
-            statement.executeUpdate("INSERT INTO oms_order(order_no, status, expire_time) "
-                    + "VALUES ('N-EXPIRED', 0, NOW(3) - INTERVAL 1 HOUR)");
-            statement.executeUpdate("INSERT INTO oms_order(order_no, status, expire_time) "
-                    + "VALUES ('N-VALID', 0, NOW(3) + INTERVAL 1 HOUR)");
-        }
+            mapper.insert("P-PENDING-1", 1, "N-P1", 1L, new BigDecimal("1.00"));
+            mapper.insert("P-PENDING-2", 1, "N-P2", 1L, new BigDecimal("2.00"));
+            mapper.insert("P-PAID", 1, "N-PAID", 1L, new BigDecimal("3.00"));
+            mapper.markPaid("P-PAID");
 
-        try (SqlSession session = factory.openSession(true)) {
-            PayOrderMapper mapper = session.getMapper(PayOrderMapper.class);
-            assertThat(mapper.closeStalePending(10)).isEqualTo(3);
-            assertThat(mapper.findByPayNo("P-MISSING").status()).isEqualTo(2);
-            assertThat(mapper.findByPayNo("P-CLOSED").status()).isEqualTo(2);
-            assertThat(mapper.findByPayNo("P-EXPIRED").status()).isEqualTo(2);
-            assertThat(mapper.findByPayNo("P-VALID").status()).isZero();
-        }
-    }
+            assertThat(mapper.findPendingAfter(0, 10))
+                    .extracting(PayOrder::payNo)
+                    .containsExactly("P-PENDING-1", "P-PENDING-2");
+            assertThat(mapper.findPaidAfter(0, 10))
+                    .extracting(PayOrder::payNo)
+                    .containsExactly("P-PAID");
 
-    @Test
-    void shouldFindPaidAnomaliesWithNullableOrderStatus() throws Exception {
-        try (SqlSession session = factory.openSession(true)) {
-            PayOrderMapper mapper = session.getMapper(PayOrderMapper.class);
-            mapper.insert("P-ANOMALY", 1, "N-ANOMALY", 1L, new BigDecimal("3.00"));
-            mapper.insert("P-NOORDER", 1, "N-NOORDER", 1L, new BigDecimal("4.00"));
-            mapper.markPaid("P-ANOMALY");
-            mapper.markPaid("P-NOORDER");
-        }
-        try (Connection connection = DriverManager.getConnection(
-                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate("INSERT INTO oms_order(order_no, status, expire_time) "
-                    + "VALUES ('N-ANOMALY', 2, NOW(3) + INTERVAL 1 HOUR)");
-        }
+            long paidId = mapper.findByPayNo("P-PAID").id();
+            mapper.insert("P-PENDING-3", 1, "N-P3", 1L, new BigDecimal("4.00"));
+            assertThat(mapper.findPendingAfter(paidId, 10))
+                    .extracting(PayOrder::payNo)
+                    .containsExactly("P-PENDING-3");
 
-        try (SqlSession session = factory.openSession(true)) {
-            List<PaymentAnomaly> anomalies = session.getMapper(PayOrderMapper.class)
-                    .findPaidAnomalies(10);
-
-            assertThat(anomalies).extracting(PaymentAnomaly::payNo)
-                    .contains("P-ANOMALY", "P-NOORDER");
-            assertThat(anomalies).filteredOn(it -> it.payNo().equals("P-ANOMALY"))
-                    .singleElement().satisfies(it -> assertThat(it.orderStatus()).isEqualTo(2));
-            assertThat(anomalies).filteredOn(it -> it.payNo().equals("P-NOORDER"))
-                    .singleElement().satisfies(it -> assertThat(it.orderStatus()).isNull());
+            assertThat(mapper.markClosed("P-PENDING-1")).isEqualTo(1);
+            assertThat(mapper.findByPayNo("P-PENDING-1").status()).isEqualTo(2);
+            assertThat(mapper.findPendingAfter(0, 10))
+                    .extracting(PayOrder::payNo)
+                    .containsExactly("P-PENDING-2", "P-PENDING-3");
         }
     }
 }
