@@ -16,6 +16,7 @@ public class SeckillProperties {
     private Lock lock = new Lock();
     private Pending pending = new Pending();
     private Attempt attempt = new Attempt();
+    private Create create = new Create();
 
     public Mq getMq() {
         return mq;
@@ -71,6 +72,56 @@ public class SeckillProperties {
 
     public void setAttempt(Attempt attempt) {
         this.attempt = attempt;
+    }
+
+    public Create getCreate() {
+        return create;
+    }
+
+    public void setCreate(Create create) {
+        this.create = create;
+    }
+
+    /**
+     * 活动创建人工失败处理：卡住的创建中活动扫描配置。
+     */
+    public static class Create {
+        private long stuckSeconds = 600;
+        private long scanIntervalMs = 60000;
+        private long reconcileIntervalMs = 300000;
+        private int scanBatch = 100;
+
+        public long getStuckSeconds() {
+            return stuckSeconds;
+        }
+
+        public void setStuckSeconds(long stuckSeconds) {
+            this.stuckSeconds = stuckSeconds;
+        }
+
+        public long getScanIntervalMs() {
+            return scanIntervalMs;
+        }
+
+        public void setScanIntervalMs(long scanIntervalMs) {
+            this.scanIntervalMs = scanIntervalMs;
+        }
+
+        public long getReconcileIntervalMs() {
+            return reconcileIntervalMs;
+        }
+
+        public void setReconcileIntervalMs(long reconcileIntervalMs) {
+            this.reconcileIntervalMs = reconcileIntervalMs;
+        }
+
+        public int getScanBatch() {
+            return scanBatch;
+        }
+
+        public void setScanBatch(int scanBatch) {
+            this.scanBatch = scanBatch;
+        }
     }
 
     public static class Mq {

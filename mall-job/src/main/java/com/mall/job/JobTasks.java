@@ -12,6 +12,7 @@ import com.mall.seckill.core.service.job.SeckillAttemptCleanupService;
 import com.mall.seckill.core.service.close.SeckillCancelService;
 import com.mall.seckill.core.service.job.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.refund.SeckillRefundStateService;
+import com.mall.seckill.admin.SeckillActivityCreateMonitorService;
 import com.mall.seckill.admin.SeckillStockRecycleService;
 import com.mall.seckill.core.service.job.TradeReconcileService;
 import com.mall.trade.service.NormalOrderTimeoutService;
@@ -39,6 +40,7 @@ public class JobTasks {
     private final SeckillAttemptCleanupService attemptCleanupService;
     private final TradeReconcileService tradeReconcileService;
     private final CloseOutboxRelayService closeOutboxRelayService;
+    private final SeckillActivityCreateMonitorService activityCreateMonitorService;
     private final SeckillProperties seckillProperties;
     private final PaymentProperties paymentProperties;
     private final JobProperties jobProperties;
@@ -136,6 +138,27 @@ public class JobTasks {
             int count = stockRecycleService.recycleEnded();
             count("activity_recycled", count);
             return count;
+        });
+    }
+
+    public int markStuckActivityCreations() {
+        return run("activity-create-stuck", () -> {
+            int count = activityCreateMonitorService.markStuckCreations(
+                    seckillProperties.getCreate().getStuckSeconds(),
+                    seckillProperties.getCreate().getScanBatch());
+            count("activity_create_stuck", count);
+            return count;
+        });
+    }
+
+    public SeckillActivityCreateMonitorService.ActivityCreateReconcileResult
+            reconcileActivityCreations() {
+        return run("activity-create-reconcile", () -> {
+            SeckillActivityCreateMonitorService.ActivityCreateReconcileResult result =
+                    activityCreateMonitorService.reconcile(
+                            seckillProperties.getCreate().getScanBatch());
+            count("activity_create_reconcile_anomaly", result.anomalies());
+            return result;
         });
     }
 

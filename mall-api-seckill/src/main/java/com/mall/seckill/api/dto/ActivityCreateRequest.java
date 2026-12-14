@@ -15,7 +15,8 @@ public record ActivityCreateRequest(
         @NotNull(message = "结束时间不能为空") LocalDateTime endTime,
         @Valid @NotEmpty(message = "至少配置一个 SKU") List<SkuItem> skus,
         /**
-         * 可选幂等键；传入后重复创建返回同一活动。
+         * 幂等键，必填；重复提交返回同一活动/创建状态。
          */
+        @NotBlank(message = "clientRequestId 不能为空")
         @Size(max = 64, message = "clientRequestId 不能超过 64 个字符") String clientRequestId) {
 }

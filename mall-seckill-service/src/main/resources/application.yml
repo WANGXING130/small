@@ -62,6 +62,7 @@ seckill:
     retention-hours: 72
   lock:
     enabled: true
+    # 活动创建锁只是减少重复创建；15s 租约可能短于远程划拨，正确性依赖 request_id 唯一键、CAS 和 trade 预约墓碑
     lease-millis: 15000
     redis:
       host: localhost
@@ -77,6 +78,11 @@ seckill:
     clean-batch: 5000
     clean-interval-ms: 600000
     startup-check: true
+  create:
+    stuck-seconds: 600
+    scan-interval-ms: 60000
+    reconcile-interval-ms: 300000
+    scan-batch: 100
   cancel:
     release-quota: true
   payment:

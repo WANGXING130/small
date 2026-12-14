@@ -14,6 +14,7 @@ import com.mall.trade.repository.mapper.InvStockFlowMapper;
 import com.mall.trade.repository.mapper.InvStockMapper;
 import com.mall.trade.repository.mapper.NormalOrderMapper;
 import com.mall.trade.repository.mapper.ProductSkuMapper;
+import com.mall.trade.repository.mapper.SeckillAllocationReservationMapper;
 import com.mall.trade.repository.mapper.StockAllocationMapper;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
@@ -56,6 +57,7 @@ class TradeRepositoryMyBatisIntegrationTest {
     private static InvStockFlowRepository stockFlows;
     private static NormalOrderRepository orders;
     private static StockAllocationRepository allocations;
+    private static SeckillAllocationReservationRepository reservations;
     private static InventoryAllocationService allocationService;
     private static TransactionTemplate transactions;
 
@@ -76,6 +78,7 @@ class TradeRepositoryMyBatisIntegrationTest {
         configuration.addMapper(InvStockFlowMapper.class);
         configuration.addMapper(NormalOrderMapper.class);
         configuration.addMapper(StockAllocationMapper.class);
+        configuration.addMapper(SeckillAllocationReservationMapper.class);
         SqlSessionFactory factory = new SqlSessionFactoryBuilder().build(configuration);
         SqlSessionTemplate template = new SqlSessionTemplate(factory);
 
@@ -84,9 +87,11 @@ class TradeRepositoryMyBatisIntegrationTest {
         stockFlows = new InvStockFlowRepository(template.getMapper(InvStockFlowMapper.class));
         orders = new NormalOrderRepository(template.getMapper(NormalOrderMapper.class));
         allocations = new StockAllocationRepository(template.getMapper(StockAllocationMapper.class));
+        reservations = new SeckillAllocationReservationRepository(
+                template.getMapper(SeckillAllocationReservationMapper.class));
         ProductSkuService productSkuService = new ProductSkuService(productSkus);
         allocationService = new InventoryAllocationService(stocks, stockFlows, allocations,
-                productSkuService);
+                reservations, productSkuService);
         transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     }
 
@@ -253,6 +258,52 @@ class TradeRepositoryMyBatisIntegrationTest {
                 .satisfies(row -> assertThat(row.quantity()).isEqualTo(5));
     }
 
+
+    @Test
+    void shouldAbortReservationIdempotentlyAndRejectLateReserve() {
+        long activityId = 9100L;
+        long skuId = 7201L;
+        productSkus.upsert(skuId, "abort", new BigDecimal("1.00"));
+        stocks.setStock(skuId, 10);
+        SeckillStockReserveCommand command = new SeckillStockReserveCommand(activityId,
+                List.of(new SeckillStockReserveItem(skuId, 4)));
+
+        transactions.execute(status -> {
+            allocationService.reserveForSeckill(command);
+            return null;
+        });
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(6);
+
+        transactions.execute(status -> {
+            allocationService.abortSeckillReservation(activityId);
+            return null;
+        });
+        // 重复中止幂等
+        transactions.execute(status -> {
+            allocationService.abortSeckillReservation(activityId);
+            return null;
+        });
+
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(10);
+        assertThat(allocations.findByActivityIdAndDirection(activityId, 1))
+                .singleElement()
+                .satisfies(row -> assertThat(row.recycled()).isEqualTo(1));
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM seckill_allocation_reservation WHERE activity_id = ?",
+                Integer.class, activityId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_flow WHERE biz_no = 'ABORT:9100:7201'",
+                Integer.class)).isEqualTo(1);
+
+        // 墓碑后迟到的 reserve 必须被拒绝，且不能再扣库存
+        assertThatThrownBy(() -> transactions.execute(status -> {
+            allocationService.reserveForSeckill(command);
+            return null;
+        })).isInstanceOfSatisfying(BizException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACTIVITY_NOT_READY));
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(10);
+    }
+
     private static void createSchema() {
         jdbc.execute("""
                 CREATE TABLE product_sku (
@@ -329,6 +380,14 @@ class TradeRepositoryMyBatisIntegrationTest {
                   recycled TINYINT NOT NULL DEFAULT 0,
                   PRIMARY KEY (id),
                   UNIQUE KEY uk_biz_no (biz_no)
+                ) ENGINE=InnoDB
+                """);
+        jdbc.execute("""
+                CREATE TABLE seckill_allocation_reservation (
+                  activity_id BIGINT UNSIGNED NOT NULL,
+                  status TINYINT NOT NULL,
+                  version INT NOT NULL DEFAULT 0,
+                  PRIMARY KEY (activity_id)
                 ) ENGINE=InnoDB
                 """);
     }

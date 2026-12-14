@@ -67,11 +67,15 @@ async function main() {
     method: 'POST',
     body: {
       name: `SAME-USER-${Date.now()}`,
+      clientRequestId: `same-user-${Date.now()}`,
       startTime: localIso(new Date(now.getTime() - 10_000)),
       endTime: localIso(new Date(now.getTime() + 3_600_000)),
       skus: [{ skuId, price: 19.9, stock: 5 }],
     },
   }), 'create activity');
+  if (created.createStatus !== 'ACTIVE') {
+    throw new Error(`create activity not active: ${created.createStatus}, ${created.lastError}`);
+  }
   const activityId = created.activityId;
   expectOk(await request(`/api/v1/admin/seckill/activities/${activityId}/preheat`, {
     method: 'POST',

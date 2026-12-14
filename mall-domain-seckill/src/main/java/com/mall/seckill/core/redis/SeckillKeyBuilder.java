@@ -47,4 +47,8 @@ public class SeckillKeyBuilder {
     public String preheatLockKey(long activityId) {
         return "seckill:preheat:lock:{" + activityId + "}";
     }
+
+    public String activityCreateLockKey(String requestKey) {
+        return "seckill:activity:create:" + requestKey;
+    }
 }

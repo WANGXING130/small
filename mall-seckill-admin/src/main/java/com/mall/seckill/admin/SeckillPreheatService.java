@@ -47,6 +47,14 @@ public class SeckillPreheatService {
     public void preheat(long activityId) {
         SeckillActivity activity = activityRepository.findById(activityId)
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND, "活动不存在"));
+        var creation = activityRepository.findCreationById(activityId)
+                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND, "活动不存在"));
+        if (activity.status() == 0 || creation.createStatus() != 1) {
+            throw new BizException(ErrorCode.ACTIVITY_NOT_READY, "活动创建未完成，不能预热");
+        }
+        if (activity.status() != 1 && activity.status() != 2) {
+            throw new BizException(ErrorCode.ACTIVITY_NOT_OPEN, "活动状态不允许预热");
+        }
         LocalDateTime now = LocalDateTime.now();
         if (now.isAfter(activity.endTime())) {
             throw new BizException(ErrorCode.ACTIVITY_NOT_OPEN, "活动已结束，不能预热");

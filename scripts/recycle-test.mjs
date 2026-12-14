@@ -62,11 +62,15 @@ async function main() {
     method: 'POST',
     body: {
       name: `RECYCLE-${Date.now()}`,
+      clientRequestId: `recycle-${Date.now()}`,
       startTime: localIso(new Date(now.getTime() - 300_000)),
       endTime: localIso(new Date(now.getTime() - 60_000)),
       skus: [{ skuId, price: 9.9, stock: 10 }],
     },
   }), 'create activity');
+  if (activity.createStatus !== 'ACTIVE') {
+    throw new Error(`create activity not active: ${activity.createStatus}, ${activity.lastError}`);
+  }
   const activityId = activity.activityId;
   const afterAllocation = (await stock()).availableStock;
   console.log(`      activityId=${activityId}, stock after allocation=${afterAllocation}`);

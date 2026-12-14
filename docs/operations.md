@@ -56,6 +56,8 @@ seckill:
 | `seckillCloseOrders` | 秒杀超时关单 |
 | `normalOrderClose` | 普通订单超时关单 |
 | `seckillActivityRecycle` | 活动结束库存回收 |
+| `seckillActivityCreateStuckScan` | 活动创建超时扫描（标记 MANUAL_REVIEW，不自动修复） |
+| `seckillActivityCreateReconcile` | 活动创建只读对账（ACTIVE 无划拨 / ABORTED 有划拨） |
 
 > xxl-job-admin 不在本项目内，生产/联调需单独部署并配置执行器地址；本地默认仍用 `scheduling`。
 
@@ -80,7 +82,7 @@ seckill:
 | `seckill_cancel_state_write_error_total` | DB 已取消但 Redis 终态写失败 |
 | `seckill_refund_state_total{result}` | 秒杀退款状态修复结果 |
 
-事件名：`pending_recovered`、`payment_anomaly`、`payment_fixed`、`payment_needs_refund`、`payment_stale_closed`、`trade_anomaly`、`seckill_closed`、`normal_closed`、`activity_recycled`、`seckill_attempt_cleaned`、`seckill_refund_state_success`、`seckill_refund_state_dead_retry_success`。
+事件名：`pending_recovered`、`payment_anomaly`、`payment_fixed`、`payment_needs_refund`、`payment_stale_closed`、`trade_anomaly`、`seckill_closed`、`normal_closed`、`activity_recycled`、`activity_create_stuck`、`activity_create_reconcile_anomaly`、`seckill_attempt_cleaned`、`seckill_refund_state_success`、`seckill_refund_state_dead_retry_success`。
 
 ## 3. Prometheus / Alertmanager
 
@@ -105,6 +107,8 @@ docker compose --profile monitoring up -d prometheus alertmanager
 |---|---|
 | `SeckillServiceDown` | 任一进程 `up == 0` 持续 1 分钟 |
 | `SeckillJobFailed` | 5 分钟内 Job 失败次数 > 0 |
+| `ActivityCreateStuck` | 活动创建超时扫描标记 MANUAL_REVIEW |
+| `ActivityCreateReconcileAnomaly` | 活动创建只读对账发现 ACTIVE 无划拨 / ABORTED 有划拨等 |
 | `PaymentReconcileAnomaly` | 支付对账异常新增 |
 | `TradeReconcileAnomaly` | 交易/库存对账异常新增 |
 | `SeckillRefundStateDead` | 秒杀退款 Redis 状态任务进入死信 |

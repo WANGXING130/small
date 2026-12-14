@@ -19,6 +19,24 @@ groups:
           summary: "Job {{ $labels.job }} 执行失败"
           description: "5 分钟内出现失败执行"
 
+      - alert: ActivityCreateStuck
+        expr: increase(seckill_job_events_total{event="activity_create_stuck"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "活动创建超时进入人工处理"
+          description: "存在超过 stuck-seconds 仍处于创建中的活动，已标记 MANUAL_REVIEW，需要人工 retry/abort"
+
+      - alert: ActivityCreateReconcileAnomaly
+        expr: increase(seckill_job_events_total{event="activity_create_reconcile_anomaly"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "活动创建只读对账发现异常"
+          description: "ACTIVE 活动无划拨，或 ABORTED/ABORTING 活动仍有未回收划拨，需要人工核对"
+
       - alert: PaymentReconcileAnomaly
         expr: increase(seckill_job_events_total{event="payment_anomaly"}[5m]) > 0
         for: 1m
