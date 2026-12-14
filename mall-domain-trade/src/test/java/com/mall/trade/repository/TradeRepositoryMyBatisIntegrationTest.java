@@ -1,9 +1,15 @@
 package com.mall.trade.repository;
 
+import com.mall.common.error.BizException;
+import com.mall.common.error.ErrorCode;
+import com.mall.trade.api.dto.SeckillStockReserveCommand;
+import com.mall.trade.api.dto.SeckillStockReserveItem;
 import com.mall.trade.entity.InvStock;
 import com.mall.trade.entity.NormalOrder;
 import com.mall.trade.entity.NormalOrderItem;
 import com.mall.trade.entity.ProductSku;
+import com.mall.trade.service.InventoryAllocationService;
+import com.mall.trade.service.ProductSkuService;
 import com.mall.trade.repository.mapper.InvStockFlowMapper;
 import com.mall.trade.repository.mapper.InvStockMapper;
 import com.mall.trade.repository.mapper.NormalOrderMapper;
@@ -18,15 +24,19 @@ import org.junit.jupiter.api.Test;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 验证 trade 全部 MyBatis mapper 的 SQL 与 record 构造映射（无 Docker 时跳过）。
@@ -46,6 +56,8 @@ class TradeRepositoryMyBatisIntegrationTest {
     private static InvStockFlowRepository stockFlows;
     private static NormalOrderRepository orders;
     private static StockAllocationRepository allocations;
+    private static InventoryAllocationService allocationService;
+    private static TransactionTemplate transactions;
 
     @BeforeAll
     static void setUp() throws Exception {
@@ -72,6 +84,10 @@ class TradeRepositoryMyBatisIntegrationTest {
         stockFlows = new InvStockFlowRepository(template.getMapper(InvStockFlowMapper.class));
         orders = new NormalOrderRepository(template.getMapper(NormalOrderMapper.class));
         allocations = new StockAllocationRepository(template.getMapper(StockAllocationMapper.class));
+        ProductSkuService productSkuService = new ProductSkuService(productSkus);
+        allocationService = new InventoryAllocationService(stocks, stockFlows, allocations,
+                productSkuService);
+        transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     }
 
     @Test
@@ -148,8 +164,93 @@ class TradeRepositoryMyBatisIntegrationTest {
         assertThat(allocations.existsUnrecycledBySku(9L)).isFalse();
 
         stockFlows.insert(9L, "N-1", 1, 1, 10, 9, "deduct");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inv_stock_flow", Integer.class))
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_flow WHERE biz_no = 'N-1'", Integer.class))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void shouldRollbackWholeReservationWhenAnySkuHasInsufficientStock() {
+        long activityId = 9001L;
+        long enoughSku = 7101L;
+        long shortSku = 7102L;
+        productSkus.upsert(enoughSku, "enough", new BigDecimal("1.00"));
+        productSkus.upsert(shortSku, "short", new BigDecimal("1.00"));
+        stocks.setStock(enoughSku, 10);
+        stocks.setStock(shortSku, 1);
+
+        assertThatThrownBy(() -> transactions.execute(status -> {
+            allocationService.reserveForSeckill(new SeckillStockReserveCommand(activityId,
+                    List.of(new SeckillStockReserveItem(enoughSku, 5),
+                            new SeckillStockReserveItem(shortSku, 2))));
+            return null;
+        })).isInstanceOfSatisfying(BizException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.STOCK_NOT_ENOUGH));
+
+        assertThat(stocks.find(enoughSku).orElseThrow().availableStock()).isEqualTo(10);
+        assertThat(stocks.find(shortSku).orElseThrow().availableStock()).isEqualTo(1);
+        assertThat(allocations.findByActivityIdAndDirection(activityId, 1)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inv_stock_flow "
+                + "WHERE biz_no LIKE 'ALLOC:9001:%'", Integer.class)).isZero();
+    }
+
+    @Test
+    void shouldReserveOnceWhenRetriedWithSameActivity() {
+        long activityId = 9002L;
+        long skuId = 7103L;
+        productSkus.upsert(skuId, "retry", new BigDecimal("1.00"));
+        stocks.setStock(skuId, 10);
+        SeckillStockReserveCommand command = new SeckillStockReserveCommand(activityId,
+                List.of(new SeckillStockReserveItem(skuId, 5)));
+
+        transactions.execute(status -> {
+            allocationService.reserveForSeckill(command);
+            return null;
+        });
+        transactions.execute(status -> {
+            allocationService.reserveForSeckill(command);
+            return null;
+        });
+
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(5);
+        assertThat(allocations.findByActivityIdAndDirection(activityId, 1))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.skuId()).isEqualTo(skuId);
+                    assertThat(row.quantity()).isEqualTo(5);
+                });
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inv_stock_flow "
+                + "WHERE biz_no = 'ALLOC:9002:7103'", Integer.class)).isEqualTo(1);
+        assertThat(allocationService.findSeckillReservation(activityId))
+                .get()
+                .satisfies(reservation -> assertThat(reservation.items())
+                        .containsExactly(new SeckillStockReserveItem(skuId, 5)));
+    }
+
+    @Test
+    void shouldConflictWhenRetryChangesQuantity() {
+        long activityId = 9003L;
+        long skuId = 7104L;
+        productSkus.upsert(skuId, "conflict", new BigDecimal("1.00"));
+        stocks.setStock(skuId, 10);
+
+        transactions.execute(status -> {
+            allocationService.reserveForSeckill(new SeckillStockReserveCommand(activityId,
+                    List.of(new SeckillStockReserveItem(skuId, 5))));
+            return null;
+        });
+
+        assertThatThrownBy(() -> transactions.execute(status -> {
+            allocationService.reserveForSeckill(new SeckillStockReserveCommand(activityId,
+                    List.of(new SeckillStockReserveItem(skuId, 6))));
+            return null;
+        })).isInstanceOfSatisfying(BizException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
+
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(5);
+        assertThat(allocations.findByActivityIdAndDirection(activityId, 1))
+                .singleElement()
+                .satisfies(row -> assertThat(row.quantity()).isEqualTo(5));
     }
 
     private static void createSchema() {

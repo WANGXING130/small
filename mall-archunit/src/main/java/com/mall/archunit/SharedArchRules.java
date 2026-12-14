@@ -95,6 +95,18 @@ public final class SharedArchRules {
                             "com.mall.payment..entity..");
 
     /**
+     * 秒杀管理端只能依赖 trade API/端口，不能依赖 trade 的实现层。
+     * 这是 B-06 拆 Saga 的硬护栏。
+     */
+    public static final ArchRule SECKILL_ADMIN_SHOULD_NOT_DEPEND_ON_TRADE_IMPLEMENTATION =
+            noClasses().that().resideInAPackage("com.mall.seckill.admin..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.mall.trade.service..",
+                            "com.mall.trade.repository..",
+                            "com.mall.trade.entity..")
+                    .allowEmptyShould(true);
+
+    /**
      * 事务边界只能放在应用服务/事务服务上，不能落到 repository 或 controller。
      */
     public static final ArchRule TRANSACTIONAL_METHODS_ONLY_IN_SERVICE_LAYER =

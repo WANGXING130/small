@@ -67,23 +67,6 @@ public class InventoryStockService {
     }
 
     /**
-     * 活动创建时从普通库存划拨到秒杀库存，必须在活动创建事务内调用。
-     */
-    @Transactional
-    public void reserveForSeckill(long activityId, long skuId, int quantity) {
-        int rows = stockRepository.deduct(skuId, quantity);
-        if (rows == 0) {
-            throw new BizException(ErrorCode.STOCK_NOT_ENOUGH);
-        }
-        InvStock after = stockRepository.find(skuId)
-                .orElseThrow(() -> new IllegalStateException("inv stock missing after allocation"));
-        String bizNo = "ALLOC:" + activityId + ":" + skuId;
-        flowRepository.insert(skuId, bizNo, 4, quantity,
-                after.availableStock() + quantity, after.availableStock(), "划拨到秒杀库存");
-        allocationRepository.insert(activityId, skuId, bizNo, 1, quantity);
-    }
-
-    /**
      * 普通下单扣减，必须在订单创建事务内调用。
      */
     @Transactional

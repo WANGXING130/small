@@ -1,8 +1,11 @@
 package com.mall.trade.repository;
 
+import com.mall.trade.entity.StockAllocation;
 import com.mall.trade.repository.mapper.StockAllocationMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+
+import java.util.List;
 
 /**
  * 库存划拨记录仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
@@ -18,6 +21,13 @@ public class StockAllocationRepository {
      */
     public void insert(long activityId, long skuId, String bizNo, int direction, int quantity) {
         mapper.insert(activityId, skuId, bizNo, direction, quantity);
+    }
+
+    /**
+     * 查询某活动指定方向的全部划拨记录，供幂等重放比对和恢复使用。
+     */
+    public List<StockAllocation> findByActivityIdAndDirection(long activityId, int direction) {
+        return mapper.findByActivityIdAndDirection(activityId, direction);
     }
 
     /**

@@ -49,6 +49,10 @@ class ArchitectureBoundaryTest {
             SharedArchRules.PAYMENT_SHOULD_NOT_DEPEND_ON_OTHER_DOMAIN_IMPLEMENTATION;
 
     @ArchTest
+    static final ArchRule seckillAdminShouldNotDependOnTradeImplementation =
+            SharedArchRules.SECKILL_ADMIN_SHOULD_NOT_DEPEND_ON_TRADE_IMPLEMENTATION;
+
+    @ArchTest
     static final ArchRule mybatisMappersOnlyInRepositories =
             SharedArchRules.MYBATIS_MAPPERS_ONLY_IN_REPOSITORIES;
 
