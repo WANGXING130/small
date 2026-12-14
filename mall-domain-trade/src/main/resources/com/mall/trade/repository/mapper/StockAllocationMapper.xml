@@ -10,6 +10,16 @@
         ]]>
     </insert>
 
+    <select id="findByActivityIdAndDirection"
+            resultType="com.mall.trade.entity.StockAllocation">
+        <![CDATA[
+        SELECT activity_id AS activityId, sku_id AS skuId, quantity, direction, status, recycled
+        FROM stock_allocation
+        WHERE activity_id = #{activityId} AND direction = #{direction}
+        ORDER BY sku_id
+        ]]>
+    </select>
+
     <select id="countUnrecycledBySku" resultType="int">
         <![CDATA[
         SELECT COUNT(*) FROM stock_allocation

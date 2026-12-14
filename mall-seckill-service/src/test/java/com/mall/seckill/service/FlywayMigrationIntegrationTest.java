@@ -11,10 +11,12 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 
+
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 在空库执行全部 Flyway 迁移，防止 V1–V10 的 SQL 漂移（无 Docker 时跳过）。
+ * 在空库执行全部 Flyway 迁移，防止 V1–V11 的 SQL 漂移（无 Docker 时跳过）。
  */
 @Testcontainers(disabledWithoutDocker = true)
 class FlywayMigrationIntegrationTest {
@@ -34,12 +36,28 @@ class FlywayMigrationIntegrationTest {
 
         flyway.migrate();
 
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("11");
         try (Connection connection = DriverManager.getConnection(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
             assertThat(tableExists(connection, "outbox_event")).isTrue();
             assertThat(columnExists(connection, "seckill_activity", "allocated")).isTrue();
             assertThat(columnExists(connection, "stock_allocation", "recycled")).isTrue();
+            assertThat(indexExists(connection, "stock_allocation",
+                    "idx_allocation_activity_direction")).isTrue();
+        }
+    }
+
+    private static boolean indexExists(Connection connection, String table, String index)
+            throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.statistics "
+                        + "WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?")) {
+            statement.setString(1, table);
+            statement.setString(2, index);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getInt(1) > 0;
+            }
         }
     }
 

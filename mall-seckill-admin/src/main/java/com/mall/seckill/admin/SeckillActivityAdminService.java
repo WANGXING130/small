@@ -10,8 +10,9 @@ import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
-import com.mall.trade.service.InventoryStockService;
-import com.mall.trade.service.ProductSkuService;
+import com.mall.trade.api.dto.SeckillStockReserveCommand;
+import com.mall.trade.api.dto.SeckillStockReserveItem;
+import com.mall.trade.api.port.InventoryAllocationPort;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,10 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 /**
  * 管理端活动创建：活动 + SKU + 库存。
+ *
+ * <p>库存划拨只通过 {@link InventoryAllocationPort} 访问 trade 域，不再依赖 trade 实现。
+ * 当前仍由本方法的外层事务兜底；下一步会拆成“占位活动 + Saga 恢复”，由 trade 端口
+ * 自己管理本地事务。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -35,8 +40,7 @@ public class SeckillActivityAdminService {
     private final SeckillStockRepository stockRepository;
     private final OrderProperties orderProperties;
     private final SeckillProperties seckillProperties;
-    private final InventoryStockService inventoryStockService;
-    private final ProductSkuService productSkuService;
+    private final InventoryAllocationPort inventoryAllocationPort;
     private final SeckillStockRecycleService stockRecycleService;
 
 
@@ -93,16 +97,18 @@ public class SeckillActivityAdminService {
             if (item.price() == null || item.price().signum() <= 0 || item.stock() == null || item.stock() <= 0) {
                 throw new BizException(ErrorCode.PARAM_ERROR, "SKU 价格或库存非法: " + item.skuId());
             }
-            // 商品必须存在且上架，避免下架/缺失商品进入秒杀
-            productSkuService.requireOnSale(item.skuId());
         }
         // 与普通下单/回补统一按 skuId 升序划拨，避免多 SKU 并发加锁死锁
         List<SkuItem> ordered = request.skus().stream()
                 .sorted(Comparator.comparingLong(SkuItem::skuId))
                 .toList();
+        // 商品上下架校验、库存扣减和划拨流水都在 trade 本地事务内完成；重复请求按 activityId 幂等
+        List<SeckillStockReserveItem> reserveItems = ordered.stream()
+                .map(item -> new SeckillStockReserveItem(item.skuId(), item.stock()))
+                .toList();
+        inventoryAllocationPort.reserveForSeckill(
+                new SeckillStockReserveCommand(activityId, reserveItems));
         for (SkuItem item : ordered) {
-            // 从普通库存划拨到秒杀库存；库存不足会抛 STOCK_NOT_ENOUGH，事务整体回滚
-            inventoryStockService.reserveForSeckill(activityId, item.skuId(), item.stock());
             skuRepository.insert(activityId, item.skuId(), item.price(), item.stock());
             stockRepository.insert(activityId, item.skuId(), item.stock());
         }

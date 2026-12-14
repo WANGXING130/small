@@ -10,12 +10,13 @@ import com.mall.seckill.core.properties.SeckillProperties;
 import com.mall.seckill.core.repository.SeckillActivityRepository;
 import com.mall.seckill.core.repository.SeckillSkuRepository;
 import com.mall.seckill.core.repository.SeckillStockRepository;
-import com.mall.trade.service.InventoryStockService;
-import com.mall.trade.service.ProductSkuService;
+import com.mall.trade.api.dto.SeckillStockReserveCommand;
+import com.mall.trade.api.dto.SeckillStockReserveItem;
+import com.mall.trade.api.port.InventoryAllocationPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
@@ -33,7 +34,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -51,9 +51,7 @@ class SeckillActivityAdminServiceTest {
     @Mock
     private SeckillStockRepository stockRepository;
     @Mock
-    private InventoryStockService inventoryStockService;
-    @Mock
-    private ProductSkuService productSkuService;
+    private InventoryAllocationPort inventoryAllocationPort;
     @Mock
     private SeckillStockRecycleService stockRecycleService;
 
@@ -64,8 +62,7 @@ class SeckillActivityAdminServiceTest {
     @BeforeEach
     void setUp() {
         service = new SeckillActivityAdminService(activityRepository, skuRepository, stockRepository,
-                orderProperties, properties, inventoryStockService, productSkuService,
-                stockRecycleService);
+                orderProperties, properties, inventoryAllocationPort, stockRecycleService);
     }
 
     @Test
@@ -81,9 +78,13 @@ class SeckillActivityAdminServiceTest {
         long activityId = service.create(request);
 
         assertThat(activityId).isEqualTo(ACTIVITY_ID);
-        InOrder inOrder = inOrder(inventoryStockService);
-        inOrder.verify(inventoryStockService).reserveForSeckill(ACTIVITY_ID, 4001L, 5);
-        inOrder.verify(inventoryStockService).reserveForSeckill(ACTIVITY_ID, 5001L, 5);
+        ArgumentCaptor<SeckillStockReserveCommand> command =
+                ArgumentCaptor.forClass(SeckillStockReserveCommand.class);
+        verify(inventoryAllocationPort).reserveForSeckill(command.capture());
+        assertThat(command.getValue().activityId()).isEqualTo(ACTIVITY_ID);
+        assertThat(command.getValue().items()).containsExactly(
+                new SeckillStockReserveItem(4001L, 5),
+                new SeckillStockReserveItem(5001L, 5));
     }
 
     @Test
@@ -99,19 +100,11 @@ class SeckillActivityAdminServiceTest {
     }
 
     @Test
-    void shouldRejectMissingProduct() {
+    void shouldPropagateAllocationFailure() {
+        when(activityRepository.insert(anyString(), any(), any(LocalDateTime.class),
+                any(LocalDateTime.class), anyInt(), anyBoolean())).thenReturn(ACTIVITY_ID);
         doThrow(new BizException(ErrorCode.SKU_NOT_FOUND, "商品不存在或已下架: 4001"))
-                .when(productSkuService).requireOnSale(4001L);
-
-        assertThatThrownBy(() -> service.create(singleSkuRequest(4001L)))
-                .isInstanceOfSatisfying(BizException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.SKU_NOT_FOUND));
-    }
-
-    @Test
-    void shouldRejectOffShelfProduct() {
-        doThrow(new BizException(ErrorCode.SKU_NOT_FOUND, "商品不存在或已下架: 4001"))
-                .when(productSkuService).requireOnSale(4001L);
+                .when(inventoryAllocationPort).reserveForSeckill(any());
 
         assertThatThrownBy(() -> service.create(singleSkuRequest(4001L)))
                 .isInstanceOfSatisfying(BizException.class,
@@ -138,7 +131,7 @@ class SeckillActivityAdminServiceTest {
         assertThat(activityId).isEqualTo(ACTIVITY_ID);
         verify(activityRepository, never()).insert(anyString(), any(), any(), any(),
                 anyInt(), anyBoolean());
-        verifyNoInteractions(inventoryStockService);
+        verifyNoInteractions(inventoryAllocationPort);
     }
 
     @Test
@@ -152,7 +145,7 @@ class SeckillActivityAdminServiceTest {
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOfSatisfying(BizException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
-        verifyNoInteractions(inventoryStockService);
+        verifyNoInteractions(inventoryAllocationPort);
     }
 
     @Test
@@ -164,7 +157,9 @@ class SeckillActivityAdminServiceTest {
         long activityId = service.create(requestWithId("req-2"));
 
         assertThat(activityId).isEqualTo(ACTIVITY_ID);
-        verify(inventoryStockService).reserveForSeckill(ACTIVITY_ID, 4001L, 5);
+        verify(inventoryAllocationPort).reserveForSeckill(
+                new SeckillStockReserveCommand(ACTIVITY_ID,
+                        List.of(new SeckillStockReserveItem(4001L, 5))));
     }
 
     @Test
@@ -177,7 +172,7 @@ class SeckillActivityAdminServiceTest {
         long activityId = service.create(requestWithId("req-3"));
 
         assertThat(activityId).isEqualTo(ACTIVITY_ID);
-        verifyNoInteractions(inventoryStockService);
+        verifyNoInteractions(inventoryAllocationPort);
     }
 
     private static ActivityCreateRequest requestWithId(String requestId) {
