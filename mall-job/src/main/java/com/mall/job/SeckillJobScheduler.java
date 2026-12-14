@@ -135,6 +135,31 @@ public class SeckillJobScheduler {
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.create.scan-interval-ms:60000}")
+    public void markStuckActivityCreations() {
+        try {
+            int count = tasks.markStuckActivityCreations();
+            if (count > 0) {
+                log.warn("stuck activity creations marked MANUAL_REVIEW, count={}", count);
+            }
+        } catch (Exception e) {
+            log.error("mark stuck activity creations job failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${seckill.create.reconcile-interval-ms:300000}")
+    public void reconcileActivityCreations() {
+        try {
+            var result = tasks.reconcileActivityCreations();
+            if (result.anomalies() > 0) {
+                log.warn("activity create reconcile anomalies={}, details={}",
+                        result.anomalies(), result.details());
+            }
+        } catch (Exception e) {
+            log.error("activity create reconcile job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.job.recycle-interval-ms:60000}")
     public void recycleEndedActivities() {
         try {

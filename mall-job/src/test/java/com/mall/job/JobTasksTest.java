@@ -12,6 +12,7 @@ import com.mall.seckill.core.service.job.SeckillAttemptCleanupService;
 import com.mall.seckill.core.service.close.SeckillCancelService;
 import com.mall.seckill.core.service.job.SeckillPendingRecoveryService;
 import com.mall.seckill.core.service.refund.SeckillRefundStateService;
+import com.mall.seckill.admin.SeckillActivityCreateMonitorService;
 import com.mall.seckill.admin.SeckillStockRecycleService;
 import com.mall.seckill.core.service.job.TradeReconcileService;
 import com.mall.trade.service.NormalOrderTimeoutService;
@@ -47,6 +48,8 @@ class JobTasksTest {
     private TradeReconcileService tradeReconcileService;
     @Mock
     private CloseOutboxRelayService closeOutboxRelayService;
+    @Mock
+    private SeckillActivityCreateMonitorService activityCreateMonitorService;
 
     private final SeckillProperties seckillProperties = new SeckillProperties();
     private final PaymentProperties paymentProperties = new PaymentProperties();
@@ -60,7 +63,8 @@ class JobTasksTest {
         tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
                 pendingRecoveryService, paymentReconcileService, seckillRefundStateService,
                 attemptCleanupService, tradeReconcileService, closeOutboxRelayService,
-                seckillProperties, paymentProperties, jobProperties, closeProperties, registry);
+                activityCreateMonitorService, seckillProperties, paymentProperties,
+                jobProperties, closeProperties, registry);
     }
 
     @Test

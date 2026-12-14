@@ -7,9 +7,16 @@
         <![CDATA[
         INSERT INTO seckill_sku(activity_id, sku_id, seckill_price, total_stock,
                                 limit_per_user, status)
-        VALUES (#{activityId}, #{skuId}, #{seckillPrice}, #{totalStock}, 1, 1)
+        VALUES (#{activityId}, #{skuId}, #{seckillPrice}, #{totalStock}, 1, #{status})
         ]]>
     </insert>
+
+    <update id="enableByActivity">
+        <![CDATA[
+        UPDATE seckill_sku SET status = 1
+        WHERE activity_id = #{activityId} AND status <> 1
+        ]]>
+    </update>
 
     <select id="findByActivityId" resultType="com.mall.seckill.core.entity.SeckillSku">
         <![CDATA[

@@ -117,10 +117,28 @@ Authorization: Bearer <token>
 - `POST /api/v1/admin/inventory/stocks`：种子 SKU 与普通库存，已存在时必须显式 `allowReset=true`，且有待支付订单/未回收划拨时拒绝；
 - `POST /api/v1/orders`：本地事务 + 条件扣减 + `(userId, clientRequestId)` 幂等，并发撞键后返回同一订单；同键但请求体（SKU+数量）不一致返回 1007；
 - `GET /api/v1/orders/{orderNo}`、`POST /cancel`；支付统一走 `POST /api/v1/payments`；
-- 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；支持可选 `clientRequestId` 幂等，重试不会重复划拨；
+- 秒杀活动创建时从 `inv_stock` 划拨库存，写 `stock_allocation` 与 `inv_stock_flow`；`clientRequestId` 必填，重复创建返回同一活动/创建状态；
+- 活动创建采用“草稿活动 + 两个本地短事务 + trade 幂等划拨”；任一步失败落 `create_status=2` 需人工处理，不自动回滚/重试，由管理端 `retry-create` / `abort-create` 人工决策；中止通过 trade 预约墓碑防止迟到划拨；
 - 普通下单和秒杀共享商品主数据，但库存通过划拨隔离。
 
 详细见 `docs/trade.md`。
+
+### 3.2 活动创建失败的人工处理
+
+```text
+POST /activities  -> Tx1 建草稿活动(status=0, create_status=0) + 停用 SKU
+                  -> trade.reserveForSeckill（幂等，独立事务）
+                  -> Tx2 激活(status=1, create_status=1, allocated=1) + 启用 SKU + 写 seckill_stock
+```
+
+- 任一步失败：活动保持隐藏草稿 `status=0`，`create_status=2`，记录 `failed_step/last_error/failed_at`，不自动回滚/重试；接口返回 HTTP `202` + `createStatus=MANUAL_REVIEW` + `activityId`；正常激活返回 HTTP `200`。
+- 失败后可能有一笔库存被 trade 暂时占用，直到人工处理；活动创建低频、可提前发布，该代价可接受。
+- `create_status`: 0 创建中、1 已激活、2 需人工处理、3 已中止、4 中止中。
+- 管理端查询 `GET /activities?createStatus=ATTENTION`（默认，返回 MANUAL_REVIEW + ABORTING）；也兼容 `FAILED_MANUAL`/`MANUAL_REVIEW`/`ABORTING`/数字。
+- `retry-create`：读草稿 SKU -> 幂等 `reserveForSeckill` -> Tx2 激活；失败继续停在人工状态；活动已结束则拒绝。
+- `abort-create`：先把活动置为 `ABORTING(status=4, create_status=4)` 阻止激活，再调用 trade `abortSeckillReservation`（按已划拨明细释放 + 写 `ABORT:` 流水 + 标记已回收 + 写 ABORTED 墓碑），最后置 `status=4, create_status=3`；重复调用安全；释放失败停在 `ABORTING`，可重试。
+- Job 扫描 `create_status=0 AND created_at < now - stuck-seconds`，标记 `create_status=2, failed_step=STUCK` 并告警；不自动修复。
+- 只读对账 Job 报告 `ACTIVE` 无划拨、`ABORTED`/`ABORTING` 仍有未回收划拨；只告警不修复。
 
 ## 4. 演示
 
@@ -128,9 +146,9 @@ Authorization: Bearer <token>
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-12，attempt 归属、state TTL、关单读路径兜底、Redis 发号器、架构护栏、跨域 port 提取、admin/配置拆分、显式装配、角色切片、全量 MyBatis 迁移与 Lombok 收敛后）：**297 个用例（264 个单测 + 33 个 Testcontainers）**；本地无 Docker 时 33 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
+本地验证（2026-12-14，B-06 活动创建人工补偿、草稿/激活/中止状态、trade 划拨预约墓碑后）：**339 个用例（301 个单测 + 38 个 Testcontainers）**；本地无 Docker 时 38 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
-另含 33 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀/outbox mapper SQL 与 record 构造映射、V1–V10 空库迁移；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
+另含 38 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀/outbox mapper SQL 与 record 构造映射、活动创建人工状态与划拨中止墓碑、V1–V12 空库迁移；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
 
 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dapi.version=1.44 clean test`，并在 Testcontainers 被跳过时让 CI 失败。
 
@@ -205,9 +223,13 @@ node scripts/lua-benchmark.mjs --host 127.0.0.1 --port 6379 --concurrency 50 --o
 | POST | `/api/v1/seckill/token` | 秒杀动态令牌 |
 | POST | `/api/v1/seckill/orders` | 秒杀下单 |
 | GET | `/api/v1/seckill/orders/result` | 结果，参数 `activityId`、`skuId` |
-| POST | `/api/v1/admin/seckill/activities` | 创建活动 |
-| POST | `/api/v1/admin/seckill/activities/{id}/preheat` | 预热 |
-| POST | `/api/v1/admin/seckill/activities/{id}/cancel` | 取消活动并释放剩余库存（有未支付订单时拒绝） |
+| POST | `/api/v1/admin/seckill/activities` | 创建活动（`clientRequestId` 必填；失败返回 HTTP 202 + `MANUAL_REVIEW` + activityId） |
+| GET | `/api/v1/admin/seckill/activities?createStatus=ATTENTION` | 查询需人工处理 + 中止中的活动创建（默认） |
+| GET | `/api/v1/admin/seckill/activity-requests/{requestId}` | 按幂等键查询创建状态 |
+| POST | `/api/v1/admin/seckill/activities/{id}/retry-create` | 人工重试（幂等划拨 + 激活） |
+| POST | `/api/v1/admin/seckill/activities/{id}/abort-create` | 人工中止（释放划拨 + 墓碑 + 取消活动） |
+| POST | `/api/v1/admin/seckill/activities/{id}/preheat` | 预热（仅已激活活动） |
+| POST | `/api/v1/admin/seckill/activities/{id}/cancel` | 取消活动并释放剩余库存（仅已激活活动；有未支付订单时拒绝） |
 | POST | `/api/v1/admin/seckill/demo-setup` | 本地演示（仅 local） |
 | POST | `/api/v1/orders` | 普通下单，body 含 `clientRequestId` |
 | GET | `/api/v1/orders/{orderNo}` | 普通订单查询 |

@@ -16,7 +16,7 @@ import java.sql.ResultSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 在空库执行全部 Flyway 迁移，防止 V1–V11 的 SQL 漂移（无 Docker 时跳过）。
+ * 在空库执行全部 Flyway 迁移，防止 V1–V12 的 SQL 漂移（无 Docker 时跳过）。
  */
 @Testcontainers(disabledWithoutDocker = true)
 class FlywayMigrationIntegrationTest {
@@ -36,7 +36,7 @@ class FlywayMigrationIntegrationTest {
 
         flyway.migrate();
 
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("11");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
         try (Connection connection = DriverManager.getConnection(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
             assertThat(tableExists(connection, "outbox_event")).isTrue();
@@ -44,6 +44,13 @@ class FlywayMigrationIntegrationTest {
             assertThat(columnExists(connection, "stock_allocation", "recycled")).isTrue();
             assertThat(indexExists(connection, "stock_allocation",
                     "idx_allocation_activity_direction")).isTrue();
+            assertThat(tableExists(connection, "seckill_allocation_reservation")).isTrue();
+            assertThat(columnExists(connection, "seckill_activity", "create_status")).isTrue();
+            assertThat(columnExists(connection, "seckill_activity", "last_error")).isTrue();
+            assertThat(columnExists(connection, "seckill_activity", "failed_at")).isTrue();
+            assertThat(columnExists(connection, "seckill_activity", "failed_step")).isTrue();
+            assertThat(indexExists(connection, "seckill_activity",
+                    "idx_create_status_created")).isTrue();
         }
     }
 

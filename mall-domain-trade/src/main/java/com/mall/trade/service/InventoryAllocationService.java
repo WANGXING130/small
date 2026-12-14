@@ -7,9 +7,11 @@ import com.mall.trade.api.dto.SeckillStockReserveCommand;
 import com.mall.trade.api.dto.SeckillStockReserveItem;
 import com.mall.trade.api.port.InventoryAllocationPort;
 import com.mall.trade.entity.InvStock;
+import com.mall.trade.entity.SeckillAllocationReservation;
 import com.mall.trade.entity.StockAllocation;
 import com.mall.trade.repository.InvStockFlowRepository;
 import com.mall.trade.repository.InvStockRepository;
+import com.mall.trade.repository.SeckillAllocationReservationRepository;
 import com.mall.trade.repository.StockAllocationRepository;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,7 @@ public class InventoryAllocationService implements InventoryAllocationPort {
     private final InvStockRepository stockRepository;
     private final InvStockFlowRepository flowRepository;
     private final StockAllocationRepository allocationRepository;
+    private final SeckillAllocationReservationRepository reservationRepository;
     private final ProductSkuService productSkuService;
 
     /**
@@ -50,6 +53,17 @@ public class InventoryAllocationService implements InventoryAllocationPort {
     public void reserveForSeckill(SeckillStockReserveCommand command) {
         List<SeckillStockReserveItem> items = normalize(command);
         long activityId = command.activityId();
+
+        // 与 abort 共用预约行锁：abort 提交后，任何迟到的 reserve 都会被墓碑挡住
+        reservationRepository.insertIfAbsent(activityId,
+                SeckillAllocationReservation.STATUS_RESERVED);
+        SeckillAllocationReservation reservation = reservationRepository
+                .findForUpdate(activityId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "allocation reservation missing: " + activityId));
+        if (reservation.status() == SeckillAllocationReservation.STATUS_ABORTED) {
+            throw new BizException(ErrorCode.ACTIVITY_NOT_READY, "活动创建已中止");
+        }
 
         List<StockAllocation> existing = allocationRepository
                 .findByActivityIdAndDirection(activityId, DIRECTION_TO_SECKILL);
@@ -98,6 +112,47 @@ public class InventoryAllocationService implements InventoryAllocationPort {
         return items.isEmpty()
                 ? Optional.empty()
                 : Optional.of(new SeckillStockReservation(activityId, items));
+    }
+
+    /**
+     * 幂等中止：释放全部未回收划拨，写入 ABORTED 墓碑。
+     * 与 reserveForSeckill 通过同一预约行锁串行化，避免“abort 后又出现 late reserve”。
+     */
+    @Override
+    @Transactional
+    public void abortSeckillReservation(long activityId) {
+        if (activityId <= 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "划拨活动ID非法");
+        }
+        // 无记录时直接插入 ABORTED 墓碑；有记录保持原状态，随后由 FOR UPDATE 串行化
+        reservationRepository.insertIfAbsent(activityId,
+                SeckillAllocationReservation.STATUS_ABORTED);
+        reservationRepository.findForUpdate(activityId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "allocation reservation missing: " + activityId));
+
+        List<StockAllocation> active = allocationRepository
+                .findByActivityIdAndDirection(activityId, DIRECTION_TO_SECKILL).stream()
+                .filter(row -> row.status() == ALLOCATION_STATUS_SUCCESS
+                        && row.recycled() == 0)
+                .toList();
+        for (StockAllocation row : active) {
+            int restored = stockRepository.restore(row.skuId(), row.quantity());
+            if (restored == 0) {
+                throw new BizException(ErrorCode.SKU_NOT_FOUND,
+                        "普通库存不存在: " + row.skuId());
+            }
+            InvStock invStock = stockRepository.find(row.skuId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "inv stock missing after abort release: " + row.skuId()));
+            String bizNo = "ABORT:" + activityId + ":" + row.skuId();
+            flowRepository.insert(row.skuId(), bizNo, 3, row.quantity(),
+                    invStock.availableStock() - row.quantity(), invStock.availableStock(),
+                    "活动创建中止释放");
+            allocationRepository.insert(activityId, row.skuId(), bizNo, 2, row.quantity());
+        }
+        allocationRepository.markRecycledByActivity(activityId);
+        reservationRepository.markAborted(activityId);
     }
 
     @Override

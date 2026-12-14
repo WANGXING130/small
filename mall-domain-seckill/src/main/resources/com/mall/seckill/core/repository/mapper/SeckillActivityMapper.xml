@@ -7,9 +7,9 @@
         <![CDATA[
         INSERT INTO seckill_activity(name, request_id, start_time, end_time, status,
                                      preheat_status, pay_timeout_sec, release_quota_on_cancel,
-                                     allocated)
-        VALUES (#{name}, #{requestId}, #{startTime}, #{endTime}, 1, 0,
-                #{payTimeoutSeconds}, #{releaseQuotaOnCancel}, 1)
+                                     allocated, create_status, created_by)
+        VALUES (#{name}, #{requestId}, #{startTime}, #{endTime}, 0, 0,
+                #{payTimeoutSeconds}, #{releaseQuotaOnCancel}, 0, 0, #{createdBy})
         ]]>
     </insert>
 
@@ -27,6 +27,118 @@
         ]]>
     </select>
 
+    <sql id="creationColumns">
+        SELECT id, name, request_id AS requestId, start_time AS startTime, end_time AS endTime,
+               status, preheat_status AS preheatStatus, pay_timeout_sec AS payTimeoutSeconds,
+               release_quota_on_cancel AS releaseQuotaOnCancel, allocated,
+               create_status AS createStatus, last_error AS lastError, failed_at AS failedAt,
+               failed_step AS failedStep, created_by AS createdBy, last_operator AS lastOperator,
+               last_operation AS lastOperation, last_operation_at AS lastOperationAt,
+               created_at AS createdAt
+        FROM seckill_activity
+    </sql>
+
+    <select id="findCreationById"
+            resultType="com.mall.seckill.core.entity.SeckillActivityCreation">
+        <include refid="creationColumns"/>
+        <![CDATA[
+        WHERE id = #{id}
+        ]]>
+    </select>
+
+    <select id="findCreationByRequestId"
+            resultType="com.mall.seckill.core.entity.SeckillActivityCreation">
+        <include refid="creationColumns"/>
+        <![CDATA[
+        WHERE request_id = #{requestId}
+        ]]>
+    </select>
+
+    <select id="findCreationsByCreateStatus"
+            resultType="com.mall.seckill.core.entity.SeckillActivityCreation">
+        <include refid="creationColumns"/>
+        <![CDATA[
+        WHERE create_status = #{createStatus}
+        ORDER BY id
+        LIMIT #{limit}
+        ]]>
+    </select>
+
+    <select id="findActiveCreations"
+            resultType="com.mall.seckill.core.entity.SeckillActivityCreation">
+        <include refid="creationColumns"/>
+        <![CDATA[
+        WHERE create_status = 1 AND status IN (1, 2)
+        ORDER BY id
+        LIMIT #{limit}
+        ]]>
+    </select>
+
+    <update id="activateCreation">
+        <![CDATA[
+        UPDATE seckill_activity
+        SET status = 1, create_status = 1, allocated = 1,
+            last_error = NULL, failed_at = NULL, failed_step = NULL,
+            last_operator = #{operator}, last_operation = 'ACTIVATE',
+            last_operation_at = NOW(3)
+        WHERE id = #{id} AND status = 0 AND create_status IN (0, 2)
+        ]]>
+    </update>
+
+    <update id="markCreationManual">
+        <![CDATA[
+        UPDATE seckill_activity
+        SET create_status = 2, failed_step = #{failedStep}, last_error = #{lastError},
+            failed_at = NOW(3), last_operator = #{operator},
+            last_operation = 'CREATE_FAILED', last_operation_at = NOW(3)
+        WHERE id = #{id} AND status = 0 AND create_status IN (0, 2)
+        ]]>
+    </update>
+
+    <update id="markCreationAborting">
+        <![CDATA[
+        UPDATE seckill_activity
+        SET status = 4, create_status = 4, last_error = '活动创建中止中',
+            last_operator = #{operator}, last_operation = 'ABORT_START',
+            last_operation_at = NOW(3)
+        WHERE id = #{id} AND status = 0 AND create_status IN (0, 2)
+        ]]>
+    </update>
+
+    <update id="markAbortFailed">
+        <![CDATA[
+        UPDATE seckill_activity
+        SET last_error = #{lastError}, last_operator = #{operator},
+            last_operation = 'ABORT_FAILED', last_operation_at = NOW(3)
+        WHERE id = #{id} AND status = 4 AND create_status = 4
+        ]]>
+    </update>
+
+    <update id="markCreationAborted">
+        <![CDATA[
+        UPDATE seckill_activity
+        SET status = 4, create_status = 3, stock_recycled = 1, recycled_at = NOW(3),
+            last_error = #{reason}, failed_at = COALESCE(failed_at, NOW(3)),
+            last_operator = #{operator}, last_operation = 'ABORT_CREATE',
+            last_operation_at = NOW(3)
+        WHERE id = #{id}
+          AND ((status = 0 AND create_status IN (0, 2))
+               OR (status = 4 AND create_status = 4))
+        ]]>
+    </update>
+
+    <update id="markStuckCreations">
+        <![CDATA[
+        UPDATE seckill_activity
+        SET create_status = 2, failed_step = 'STUCK',
+            last_error = '活动创建超时，需人工处理', failed_at = NOW(3),
+            last_operation = 'STUCK_SCAN', last_operation_at = NOW(3)
+        WHERE create_status = 0 AND status = 0 AND created_at < #{cutoff}
+        ORDER BY id
+        LIMIT #{limit}
+        ]]>
+    </update>
+
     <update id="updatePreheatStatus">
         <![CDATA[
         UPDATE seckill_activity SET preheat_status = #{preheatStatus} WHERE id = #{id}
@@ -39,7 +151,8 @@
         SELECT id, name, start_time, end_time, status, preheat_status, pay_timeout_sec AS payTimeoutSeconds,
                release_quota_on_cancel
         FROM seckill_activity
-        WHERE preheat_status = 2 AND end_time > #{cutoff} AND id > #{afterId}
+        WHERE preheat_status = 2 AND create_status = 1 AND status <> 0
+          AND end_time > #{cutoff} AND id > #{afterId}
         ORDER BY id LIMIT #{limit}
         ]]>
     </select>
@@ -48,6 +161,7 @@
         <![CDATA[
         SELECT a.id FROM seckill_activity a
         WHERE a.end_time <= #{cutoff} AND a.stock_recycled = 0 AND a.status <> 4
+          AND a.status <> 0 AND a.create_status = 1
           AND a.allocated = 1
           AND NOT EXISTS (SELECT 1 FROM seckill_order o
                           WHERE o.activity_id = a.id AND o.status = 0)
@@ -58,14 +172,14 @@
     <update id="markRecycled">
         <![CDATA[
         UPDATE seckill_activity SET stock_recycled = 1, status = 3, recycled_at = NOW(3)
-        WHERE id = #{activityId} AND stock_recycled = 0
+        WHERE id = #{activityId} AND stock_recycled = 0 AND create_status = 1
         ]]>
     </update>
 
     <update id="markCancelled">
         <![CDATA[
         UPDATE seckill_activity SET status = 4, stock_recycled = 1, recycled_at = NOW(3)
-        WHERE id = #{activityId} AND stock_recycled = 0
+        WHERE id = #{activityId} AND stock_recycled = 0 AND create_status = 1
           AND status IN (0, 1, 2, 3)
         ]]>
     </update>

@@ -26,6 +26,12 @@ public interface InventoryAllocationPort {
     Optional<SeckillStockReservation> findSeckillReservation(long activityId);
 
     /**
+     * 中止某活动的划拨：幂等释放全部未回收划拨，并写入中止墓碑，
+     * 之后同一 activityId 的 reserve 会被拒绝，避免 late reserve 形成孤儿库存。
+     */
+    void abortSeckillReservation(long activityId);
+
+    /**
      * @param activityId 活动 ID
      * @param skuId      SKU
      * @param remaining  需要回补的数量，必须 &gt; 0

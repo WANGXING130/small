@@ -55,11 +55,15 @@ async function main() {
     method: 'POST',
     body: {
       name: `CONSUMER-OUTAGE-${Date.now()}`,
+      clientRequestId: `consumer-outage-${Date.now()}`,
       startTime: localIso(new Date(now.getTime() - 10_000)),
       endTime: localIso(new Date(now.getTime() + 3_600_000)),
       skus: [{ skuId, price: 39.9, stock: 5 }],
     },
   }), 'create activity');
+  if (activity.createStatus !== 'ACTIVE') {
+    throw new Error(`create activity not active: ${activity.createStatus}, ${activity.lastError}`);
+  }
   const activityId = activity.activityId;
   expectOk(await request(`/api/v1/admin/seckill/activities/${activityId}/preheat`, {
     method: 'POST', body: {},

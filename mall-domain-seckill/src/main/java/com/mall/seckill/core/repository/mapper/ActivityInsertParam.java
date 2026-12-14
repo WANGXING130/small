@@ -21,4 +21,5 @@ public class ActivityInsertParam {
     private LocalDateTime endTime;
     private int payTimeoutSeconds;
     private boolean releaseQuotaOnCancel;
+    private Long createdBy;
 }

@@ -18,9 +18,16 @@ public class SeckillSkuRepository {
 
     private final SeckillSkuMapper mapper;
 
-    public long insert(long activityId, long skuId, BigDecimal seckillPrice, int totalStock) {
-        mapper.insert(activityId, skuId, seckillPrice, totalStock);
+    /**
+     * Tx1 草稿 SKU：status=0 停用，活动激活时再启用。
+     */
+    public long insertDraft(long activityId, long skuId, BigDecimal seckillPrice, int totalStock) {
+        mapper.insert(activityId, skuId, seckillPrice, totalStock, 0);
         return skuId;
+    }
+
+    public int enableByActivity(long activityId) {
+        return mapper.enableByActivity(activityId);
     }
 
     public List<SeckillSku> findByActivityId(long activityId) {

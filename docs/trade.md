@@ -1,7 +1,7 @@
 # 普通下单与库存
 
 > 状态：当前实现
-> 最后更新：2026-12-12
+> 最后更新：2026-12-14
 > 关联代码：`mall-domain-trade`、`mall-seckill-admin`
 > 关联文档：[close.md](close.md)、[payment.md](payment.md)、[architecture.md](architecture.md)
 
@@ -24,6 +24,7 @@
 | `oms_order` | 普通订单，唯一键 `(user_id, client_request_id)` |
 | `oms_order_item` | 订单明细，`(order_no, sku_id)` 唯一 |
 | `stock_allocation` | 普通→秒杀、秒杀→普通划拨记录 |
+| `seckill_allocation_reservation` | 秒杀划拨预约状态（RESERVED / ABORTED 墓碑，与 reserve/abort 共用行锁） |
 
 `oms_order` 的幂等键为 `(user_id, client_request_id)`，避免跨用户复用同一 requestId 拿到他人订单。
 普通库存、订单表与秒杀表在同一个 `seckill_db` 中。
@@ -124,29 +125,43 @@ POST /api/v1/payments
 
 ## 5. 秒杀库存划拨
 
-活动创建时：
+活动创建（人工补偿版本）：
 
-```java
-activityId = insert activity;
-for each sku:
-    inventoryStockService.reserveForSeckill(activityId, skuId, stock);
-    insert seckill_sku;
-    insert seckill_stock;
+```text
+Tx1（seckill 本地事务）：insert 草稿活动 status=0/create_status=0/allocated=0 + seckill_sku status=0
+trade.reserveForSeckill（trade 独立本地事务，按 activityId 幂等）
+Tx2（seckill 本地事务）：CAS 激活 status=1/create_status=1/allocated=1 + 启用 SKU + 写 seckill_stock
 ```
 
 `reserveForSeckill`：
 
-- 条件扣减 `inv_stock`；
+- 先写/锁 `seckill_allocation_reservation`（status=1）；若已 ABORTED 则拒绝 `ACTIVITY_NOT_READY`；
+- 同一 activityId 已存在划拨：内容一致幂等返回，不一致 `IDEMPOTENCY_CONFLICT`；
+- 校验 `product_sku` 存在且 `status=1`，不存在/已下架返回 2005；
+- 条件扣减 `inv_stock`（按 skuId 升序）；
 - 写 `inv_stock_flow`（biz_no=`ALLOC:{activityId}:{skuId}`，type=4 划拨出）；
 - 写 `stock_allocation`（direction=1，普通→秒杀）；
-- 库存不足 → `STOCK_NOT_ENOUGH`，活动创建整体回滚。
+- 库存不足 → `STOCK_NOT_ENOUGH`，trade 本地事务整体回滚。
+
+失败与人工处理：
+
+- 任一步失败：活动保持隐藏草稿 `status=0`，`create_status=2`（需人工处理），记录 `failed_step/last_error/failed_at`，不自动回滚/重试；`POST /activities` 返回 HTTP `202` + `createStatus=MANUAL_REVIEW` + `activityId`；正常激活返回 `200`。
+- `clientRequestId` 必填：重复创建返回同一活动/状态（含 `activityStatus`，已取消活动不会伪装成可用的 ACTIVE）；同 requestId 不同名称/时间/SKU/价格/数量返回 1007。
+- `POST /activities/{id}/retry-create`：读取草稿 SKU -> 幂等 `reserveForSeckill` -> Tx2 激活；失败继续人工状态；活动已结束则拒绝。
+- `POST /activities/{id}/abort-create`：先将活动置为 `ABORTING(status=4, create_status=4)`，再调用 `abortSeckillReservation`：
+  - 锁预约行，释放所有未回收方向 1 划拨（回补 `inv_stock`，写 `inv_stock_flow` type=3 biz_no=`ABORT:{activityId}:{skuId}`，写方向 2 划拨记录）；
+  - 标记方向 1 划拨 `recycled=1`，预约行置 `status=2`（ABORTED 墓碑）；
+  - 最后活动置 `status=4, create_status=3`；重复调用幂等；
+  - 释放失败停在 `ABORTING`，记录错误，可再次调用 abort 继续释放。
+- 墓碑保证 abort 后同一 activityId 的迟到 `reserve` 被拒绝，不会形成孤儿库存。
+- 只读查询：`GET /activities?createStatus=ATTENTION`（默认，MANUAL_REVIEW + ABORTING；兼容 `FAILED_MANUAL`/`MANUAL_REVIEW`/`ABORTING`/数字）、`GET /activity-requests/{requestId}`。
+- Job 扫描 `create_status=0` 超过 `seckill.create.stuck-seconds` 的活动，标记 `create_status=2, failed_step=STUCK` 并告警；不自动修复。
+- 只读对账 Job 报告：`ACTIVE` 活动无有效划拨、`ABORTED/ABORTING` 活动仍有未回收划拨；只输出指标/告警，不自动修复。
 
 因此：
 
-- 创建活动前校验 `product_sku` 存在且 `status=1`，不存在/已下架返回 2005；
-- 支持可选 `clientRequestId`：重复创建返回同一 `activityId`，不会重复划拨库存；
+- 普通下单和秒杀活动共享商品主数据，但库存通过划拨隔离；普通下单无需在活动创建期间禁止；
 - 秒杀库存不再凭空生成；
-- 普通下单和秒杀活动共享商品主数据，但库存通过划拨隔离；
 - Demo 接口会先确保 SKU 2001 有 10000 普通库存，再划拨 100 给秒杀活动。
 
 ## 6. 关单、取消与回收
@@ -171,4 +186,5 @@ for each sku:
 3. 活动取消有未支付订单时会拒绝，需要等待关单完成（暂无强制取消/批量关单入口）；
 4. 回收 Job 仍是 Spring Scheduling 单实例，生产需 XXL-Job + 分片/锁；
 5. 已加 `clientRequestId ≤64`、`items ≤100`、`quantity ≤9999` 的校验；极端并发仍需压测；
-6. 支付/退款为同步 mock，详见 [payment.md](payment.md)。
+6. 活动创建失败人工处理期间，已划拨库存会被占用直到人工 retry/abort；无自动补偿/自动重试；
+7. 支付/退款为同步 mock，详见 [payment.md](payment.md)。

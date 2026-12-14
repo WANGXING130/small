@@ -16,7 +16,10 @@ public interface SeckillSkuMapper {
     int insert(@Param("activityId") long activityId,
                @Param("skuId") long skuId,
                @Param("seckillPrice") BigDecimal seckillPrice,
-               @Param("totalStock") int totalStock);
+               @Param("totalStock") int totalStock,
+               @Param("status") int status);
+
+    int enableByActivity(@Param("activityId") long activityId);
 
     List<SeckillSku> findByActivityId(@Param("activityId") long activityId);
 

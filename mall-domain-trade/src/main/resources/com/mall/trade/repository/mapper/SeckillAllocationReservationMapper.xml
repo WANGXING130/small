@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.trade.repository.mapper.SeckillAllocationReservationMapper">
+
+    <insert id="insertIfAbsent">
+        <![CDATA[
+        INSERT INTO seckill_allocation_reservation(activity_id, status, version)
+        VALUES (#{activityId}, #{status}, 0)
+        ON DUPLICATE KEY UPDATE activity_id = activity_id
+        ]]>
+    </insert>
+
+    <select id="findForUpdate"
+            resultType="com.mall.trade.entity.SeckillAllocationReservation">
+        <![CDATA[
+        SELECT activity_id AS activityId, status, version
+        FROM seckill_allocation_reservation
+        WHERE activity_id = #{activityId}
+        FOR UPDATE
+        ]]>
+    </select>
+
+    <update id="markAborted">
+        <![CDATA[
+        UPDATE seckill_allocation_reservation
+        SET status = 2, version = version + 1
+        WHERE activity_id = #{activityId}
+        ]]>
+    </update>
+</mapper>

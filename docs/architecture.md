@@ -54,6 +54,7 @@
 | `inv_stock` / `inv_stock_flow` | 普通库存与流水 |
 | `oms_order` / `oms_order_item` | 普通订单与明细 |
 | `stock_allocation` | 普通库存 ↔ 秒杀库存划拨记录 |
+| `seckill_allocation_reservation` | 划拨预约状态（reserved/aborted 墓碑），reserve/abort 行锁锚点 |
 | `pay_order` / `pay_refund` | 支付单、退款单 |
 | `order_close_dead` | 延迟关单 DLQ 落库 |
 | `app_user` | 登录用户 |

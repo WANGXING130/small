@@ -1,6 +1,7 @@
 package com.mall.seckill.core.repository;
 
 import com.mall.seckill.core.entity.SeckillActivity;
+import com.mall.seckill.core.entity.SeckillActivityCreation;
 import com.mall.seckill.core.repository.mapper.ActivityInsertParam;
 import com.mall.seckill.core.repository.mapper.SeckillActivityMapper;
 import lombok.RequiredArgsConstructor;
@@ -19,10 +20,15 @@ public class SeckillActivityRepository {
 
     private final SeckillActivityMapper mapper;
 
-    public long insert(String name, String requestId, LocalDateTime startTime, LocalDateTime endTime,
-                       int payTimeoutSeconds, boolean releaseQuotaOnCancel) {
+    /**
+     * 创建草稿活动：status=0、allocated=0、create_status=0，需激活后才可见。
+     */
+    public long insertDraft(String name, String requestId, LocalDateTime startTime,
+                            LocalDateTime endTime, int payTimeoutSeconds,
+                            boolean releaseQuotaOnCancel, Long createdBy) {
         ActivityInsertParam param = new ActivityInsertParam(null, name, requestId, startTime,
-                endTime, payTimeoutSeconds, releaseQuotaOnCancel);
+                endTime, payTimeoutSeconds, releaseQuotaOnCancel,
+                createdBy == null ? 0L : createdBy);
         mapper.insert(param);
         if (param.getId() == null) {
             throw new IllegalStateException("failed to generate activity id");
@@ -36,6 +42,46 @@ public class SeckillActivityRepository {
 
     public Optional<SeckillActivity> findById(long id) {
         return Optional.ofNullable(mapper.findById(id));
+    }
+
+    public Optional<SeckillActivityCreation> findCreationById(long id) {
+        return Optional.ofNullable(mapper.findCreationById(id));
+    }
+
+    public Optional<SeckillActivityCreation> findCreationByRequestId(String requestId) {
+        return Optional.ofNullable(mapper.findCreationByRequestId(requestId));
+    }
+
+    public List<SeckillActivityCreation> findCreationsByCreateStatus(int createStatus, int limit) {
+        return mapper.findCreationsByCreateStatus(createStatus, limit);
+    }
+
+    public List<SeckillActivityCreation> findActiveCreations(int limit) {
+        return mapper.findActiveCreations(limit);
+    }
+
+    public int activateCreation(long id, Long operator) {
+        return mapper.activateCreation(id, operator);
+    }
+
+    public int markCreationManual(long id, String failedStep, String lastError, Long operator) {
+        return mapper.markCreationManual(id, failedStep, lastError, operator);
+    }
+
+    public int markCreationAborting(long id, Long operator) {
+        return mapper.markCreationAborting(id, operator);
+    }
+
+    public int markAbortFailed(long id, String lastError, Long operator) {
+        return mapper.markAbortFailed(id, lastError, operator);
+    }
+
+    public int markCreationAborted(long id, String reason, Long operator) {
+        return mapper.markCreationAborted(id, reason, operator);
+    }
+
+    public int markStuckCreations(LocalDateTime cutoff, int limit) {
+        return mapper.markStuckCreations(cutoff, limit);
     }
 
     public int updatePreheatStatus(long id, int preheatStatus) {

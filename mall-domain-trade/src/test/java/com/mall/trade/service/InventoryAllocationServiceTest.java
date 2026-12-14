@@ -6,9 +6,11 @@ import com.mall.trade.api.dto.SeckillStockReserveCommand;
 import com.mall.trade.api.dto.SeckillStockReserveItem;
 import com.mall.trade.api.dto.SeckillStockReservation;
 import com.mall.trade.entity.InvStock;
+import com.mall.trade.entity.SeckillAllocationReservation;
 import com.mall.trade.entity.StockAllocation;
 import com.mall.trade.repository.InvStockFlowRepository;
 import com.mall.trade.repository.InvStockRepository;
+import com.mall.trade.repository.SeckillAllocationReservationRepository;
 import com.mall.trade.repository.StockAllocationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,8 @@ class InventoryAllocationServiceTest {
     @Mock
     private StockAllocationRepository allocationRepository;
     @Mock
+    private SeckillAllocationReservationRepository reservationRepository;
+    @Mock
     private ProductSkuService productSkuService;
 
     private InventoryAllocationService service;
@@ -55,11 +59,18 @@ class InventoryAllocationServiceTest {
     @BeforeEach
     void setUp() {
         service = new InventoryAllocationService(stockRepository, flowRepository,
-                allocationRepository, productSkuService);
+                allocationRepository, reservationRepository, productSkuService);
+    }
+
+    private void stubReservation(int status) {
+        when(reservationRepository.findForUpdate(ACTIVITY_ID))
+                .thenReturn(Optional.of(new SeckillAllocationReservation(
+                        ACTIVITY_ID, status, 0)));
     }
 
     @Test
     void shouldReserveInSkuOrderAndWriteFlows() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of());
         when(stockRepository.deduct(SKU_ID, 5)).thenReturn(1);
@@ -93,6 +104,7 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldBeIdempotentWhenAllocationsMatch() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of(new StockAllocation(ACTIVITY_ID, SKU_ID, 5, 1, 1, 0)));
 
@@ -106,6 +118,7 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldRejectConflictingAllocation() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of(new StockAllocation(ACTIVITY_ID, SKU_ID, 5, 1, 1, 0)));
 
@@ -119,6 +132,7 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldRejectRecycledAllocationAsConflict() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of(new StockAllocation(ACTIVITY_ID, SKU_ID, 5, 1, 1, 1)));
 
@@ -132,6 +146,7 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldRejectInsufficientStock() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of());
         when(stockRepository.deduct(SKU_ID, 5)).thenReturn(0);
@@ -146,6 +161,7 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldRejectOffShelfProductBeforeDeducting() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of());
         doThrow(new BizException(ErrorCode.SKU_NOT_FOUND, "商品不存在或已下架: 2001"))
@@ -179,12 +195,13 @@ class InventoryAllocationServiceTest {
                         new SeckillStockReserveItem(SKU_ID, 1), null))))
                 .isInstanceOfSatisfying(BizException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_ERROR));
-        verifyNoInteractions(allocationRepository, stockRepository, flowRepository,
-                productSkuService);
+        verifyNoInteractions(allocationRepository, reservationRepository, stockRepository,
+                flowRepository, productSkuService);
     }
 
     @Test
     void shouldTranslateDuplicateKeyToConcurrentConflict() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
         when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
                 .thenReturn(List.of());
         when(stockRepository.deduct(SKU_ID, 5)).thenReturn(1);
@@ -263,5 +280,51 @@ class InventoryAllocationServiceTest {
         assertThatThrownBy(() -> service.releaseFromSeckill(
                 ACTIVITY_ID, SKU_ID, 5, BIZ_NO, "秒杀库存回收"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void shouldRejectReserveAfterAbortedTombstone() {
+        stubReservation(SeckillAllocationReservation.STATUS_ABORTED);
+
+        assertThatThrownBy(() -> service.reserveForSeckill(
+                new SeckillStockReserveCommand(ACTIVITY_ID,
+                        List.of(new SeckillStockReserveItem(SKU_ID, 5)))))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACTIVITY_NOT_READY));
+        verifyNoInteractions(stockRepository, flowRepository, productSkuService);
+        verify(allocationRepository, never()).findByActivityIdAndDirection(anyLong(), anyInt());
+    }
+
+    @Test
+    void shouldAbortReservationReleaseActiveAllocationsAndMarkAborted() {
+        stubReservation(SeckillAllocationReservation.STATUS_RESERVED);
+        when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
+                .thenReturn(List.of(new StockAllocation(ACTIVITY_ID, SKU_ID, 5, 1, 1, 0)));
+        when(stockRepository.restore(SKU_ID, 5)).thenReturn(1);
+        when(stockRepository.find(SKU_ID))
+                .thenReturn(Optional.of(new InvStock(SKU_ID, 1005, 0)));
+
+        service.abortSeckillReservation(ACTIVITY_ID);
+
+        verify(reservationRepository).insertIfAbsent(ACTIVITY_ID,
+                SeckillAllocationReservation.STATUS_ABORTED);
+        verify(flowRepository).insert(SKU_ID, "ABORT:1001:2001", 3, 5,
+                1000, 1005, "活动创建中止释放");
+        verify(allocationRepository).insert(ACTIVITY_ID, SKU_ID, "ABORT:1001:2001", 2, 5);
+        verify(allocationRepository).markRecycledByActivity(ACTIVITY_ID);
+        verify(reservationRepository).markAborted(ACTIVITY_ID);
+    }
+
+    @Test
+    void shouldAbortReservationIdempotentlyWhenAlreadyAborted() {
+        stubReservation(SeckillAllocationReservation.STATUS_ABORTED);
+        when(allocationRepository.findByActivityIdAndDirection(ACTIVITY_ID, 1))
+                .thenReturn(List.of());
+
+        service.abortSeckillReservation(ACTIVITY_ID);
+
+        verifyNoInteractions(stockRepository, flowRepository);
+        verify(allocationRepository).markRecycledByActivity(ACTIVITY_ID);
+        verify(reservationRepository).markAborted(ACTIVITY_ID);
     }
 }

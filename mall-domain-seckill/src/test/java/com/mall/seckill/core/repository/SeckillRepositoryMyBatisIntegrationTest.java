@@ -1,6 +1,7 @@
 package com.mall.seckill.core.repository;
 
 import com.mall.seckill.core.entity.SeckillActivity;
+import com.mall.seckill.core.entity.SeckillActivityCreation;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillRefundTask;
 import com.mall.seckill.core.entity.SeckillSku;
@@ -83,11 +84,20 @@ class SeckillRepositoryMyBatisIntegrationTest {
     @Test
     void shouldMapActivityWithAbbreviatedPayTimeoutColumn() {
         LocalDateTime now = LocalDateTime.now();
-        long activityId = activities.insert("promo", "req-1", now.minusMinutes(1),
-                now.plusHours(1), 30, true);
+        long activityId = activities.insertDraft("promo", "req-1", now.minusMinutes(1),
+                now.plusHours(1), 30, true, 1000L);
 
+        SeckillActivityCreation draft = activities.findCreationById(activityId).orElseThrow();
+        assertThat(draft.status()).isZero();
+        assertThat(draft.createStatus()).isZero();
+        assertThat(draft.allocated()).isZero();
+        assertThat(draft.createdBy()).isEqualTo(1000L);
+        assertThat(activities.findById(activityId).orElseThrow().status()).isZero();
+
+        assertThat(activities.activateCreation(activityId, 1000L)).isEqualTo(1);
         SeckillActivity activity = activities.findById(activityId).orElseThrow();
         assertThat(activity.name()).isEqualTo("promo");
+        assertThat(activity.status()).isEqualTo(1);
         assertThat(activity.payTimeoutSeconds()).isEqualTo(30);
         assertThat(activity.releaseQuotaOnCancel()).isTrue();
         assertThat(activities.findIdByRequestId("req-1")).contains(activityId);
@@ -100,17 +110,20 @@ class SeckillRepositoryMyBatisIntegrationTest {
     @Test
     void shouldFindAndRecycleEndedActivity() {
         LocalDateTime now = LocalDateTime.now();
-        long activityId = activities.insert("recycle", "req-recycle", now.minusHours(2),
-                now.minusHours(1), 30, false);
+        long activityId = activities.insertDraft("recycle", "req-recycle", now.minusHours(2),
+                now.minusHours(1), 30, false, null);
+        assertThat(activities.activateCreation(activityId, null)).isEqualTo(1);
         jdbc.update("INSERT INTO stock_allocation(activity_id, sku_id, biz_no, direction, quantity, "
-                + "status) VALUES (?, 2001, 'ALLOC-1', 1, 10, 1)", activityId);
+                + "status, recycled) VALUES (?, 2001, 'ALLOC-1', 1, 10, 1, 0)", activityId);
 
         assertThat(activities.findRecyclable(now, 10)).contains(activityId);
         assertThat(activities.markRecycled(activityId)).isEqualTo(1);
         assertThat(activities.findRecyclable(now, 10)).doesNotContain(activityId);
         assertThat(activities.findById(activityId).orElseThrow().status()).isEqualTo(3);
 
-        long cancelledId = activities.insert("cancel", "req-cancel", now, now.plusHours(1), 30, false);
+        long cancelledId = activities.insertDraft("cancel", "req-cancel", now, now.plusHours(1),
+                30, false, null);
+        assertThat(activities.activateCreation(cancelledId, null)).isEqualTo(1);
         assertThat(activities.markCancelled(cancelledId)).isEqualTo(1);
         assertThat(activities.findById(cancelledId).orElseThrow().status()).isEqualTo(4);
     }
@@ -118,11 +131,16 @@ class SeckillRepositoryMyBatisIntegrationTest {
     @Test
     void shouldMapSkuAndStockLifecycle() {
         long activityId = 1001L;
-        assertThat(skus.insert(activityId, 2001L, new BigDecimal("9.90"), 5)).isEqualTo(2001L);
+        assertThat(skus.insertDraft(activityId, 2001L, new BigDecimal("9.90"), 5))
+                .isEqualTo(2001L);
         assertThat(skus.findByActivityId(activityId)).hasSize(1);
         SeckillSku sku = skus.findByActivityIdAndSkuId(activityId, 2001L).orElseThrow();
         assertThat(sku.seckillPrice()).isEqualByComparingTo("9.90");
         assertThat(sku.totalStock()).isEqualTo(5);
+        assertThat(sku.status()).isZero();
+        assertThat(skus.enableByActivity(activityId)).isEqualTo(1);
+        assertThat(skus.findByActivityIdAndSkuId(activityId, 2001L).orElseThrow().status())
+                .isEqualTo(1);
 
         stocks.insert(activityId, 2001L, 5);
         assertThat(stocks.deduct(activityId, 2001L, 2)).isEqualTo(1);
@@ -139,6 +157,53 @@ class SeckillRepositoryMyBatisIntegrationTest {
 
         assertThat(stocks.clearStock(activityId, 2001L)).isEqualTo(1);
         assertThat(stocks.find(activityId, 2001L).orElseThrow().stock()).isZero();
+    }
+
+
+    @Test
+    void shouldMapActivityCreateManualLifecycle() {
+        LocalDateTime now = LocalDateTime.now();
+        long manualId = activities.insertDraft("manual", "req-manual", now.minusMinutes(1),
+                now.plusHours(1), 30, true, 7L);
+        assertThat(activities.markCreationManual(manualId, "RESERVE", "库存不足", 1000L))
+                .isEqualTo(1);
+        SeckillActivityCreation manual = activities.findCreationById(manualId).orElseThrow();
+        assertThat(manual.createStatus()).isEqualTo(2);
+        assertThat(manual.failedStep()).isEqualTo("RESERVE");
+        assertThat(manual.lastError()).isEqualTo("库存不足");
+        assertThat(manual.lastOperator()).isEqualTo(1000L);
+        assertThat(activities.findCreationsByCreateStatus(2, 10))
+                .extracting(SeckillActivityCreation::id).contains(manualId);
+
+        // 人工重试激活
+        assertThat(activities.activateCreation(manualId, 1000L)).isEqualTo(1);
+        SeckillActivityCreation active = activities.findCreationById(manualId).orElseThrow();
+        assertThat(active.createStatus()).isEqualTo(1);
+        assertThat(active.lastError()).isNull();
+        assertThat(active.allocated()).isEqualTo(1);
+
+        long abortedId = activities.insertDraft("aborted", "req-aborted", now.minusMinutes(1),
+                now.plusHours(1), 30, true, 7L);
+        assertThat(activities.markCreationAborting(abortedId, 1000L)).isEqualTo(1);
+        SeckillActivityCreation aborting = activities.findCreationById(abortedId).orElseThrow();
+        assertThat(aborting.status()).isEqualTo(4);
+        assertThat(aborting.createStatus()).isEqualTo(4);
+        assertThat(activities.markAbortFailed(abortedId, "释放失败", 1000L)).isEqualTo(1);
+        assertThat(activities.findCreationById(abortedId).orElseThrow().lastError())
+                .isEqualTo("释放失败");
+        assertThat(activities.markCreationAborted(abortedId, "人工中止", 1000L)).isEqualTo(1);
+        SeckillActivityCreation aborted = activities.findCreationById(abortedId).orElseThrow();
+        assertThat(aborted.status()).isEqualTo(4);
+        assertThat(aborted.createStatus()).isEqualTo(3);
+
+        long stuckId = activities.insertDraft("stuck", "req-stuck", now.minusMinutes(1),
+                now.plusHours(1), 30, true, 7L);
+        jdbc.update("UPDATE seckill_activity SET created_at = ? WHERE id = ?",
+                now.minusMinutes(30), stuckId);
+        assertThat(activities.markStuckCreations(now.minusMinutes(10), 10)).isGreaterThanOrEqualTo(1);
+        SeckillActivityCreation stuck = activities.findCreationById(stuckId).orElseThrow();
+        assertThat(stuck.createStatus()).isEqualTo(2);
+        assertThat(stuck.failedStep()).isEqualTo("STUCK");
     }
 
     @Test
@@ -216,6 +281,15 @@ class SeckillRepositoryMyBatisIntegrationTest {
                   pay_timeout_sec INT NOT NULL DEFAULT 900,
                   release_quota_on_cancel TINYINT NOT NULL DEFAULT 1,
                   allocated TINYINT NOT NULL DEFAULT 0,
+                  create_status TINYINT NOT NULL DEFAULT 1,
+                  last_error VARCHAR(512) NULL,
+                  failed_at DATETIME(3) NULL,
+                  failed_step VARCHAR(32) NULL,
+                  last_operator BIGINT NULL,
+                  last_operation VARCHAR(32) NULL,
+                  last_operation_at DATETIME(3) NULL,
+                  created_by BIGINT NOT NULL DEFAULT 0,
+                  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                   PRIMARY KEY (id),
                   UNIQUE KEY uk_request_id (request_id)
                 ) ENGINE=InnoDB

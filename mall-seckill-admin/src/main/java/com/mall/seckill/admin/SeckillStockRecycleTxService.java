@@ -76,6 +76,10 @@ public class SeckillStockRecycleTxService {
         if (activity.status() == 4) {
             return List.of();
         }
+        if (activity.status() == 0) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL,
+                    "活动尚未激活，不能取消；请中止创建");
+        }
         if (orderRepository.existsUnpaidByActivity(activityId)) {
             throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "存在未支付订单，无法取消活动");
         }
