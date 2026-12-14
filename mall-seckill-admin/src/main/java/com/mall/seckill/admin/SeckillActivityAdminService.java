@@ -378,7 +378,7 @@ public class SeckillActivityAdminService {
     private static String displayCreateStatus(SeckillActivityCreation creation) {
         ActivityCreateStatus status = ActivityCreateStatus.fromCode(creation.createStatus());
         if (status == ActivityCreateStatus.ACTIVE && creation.status() == 4) {
-            return "CANCELED";
+            return "CANCELLED";
         }
         return status.name();
     }

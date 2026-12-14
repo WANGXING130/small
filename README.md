@@ -135,6 +135,7 @@ POST /activities  -> Tx1 建草稿活动(status=0, create_status=0) + 停用 SKU
 - 失败后可能有一笔库存被 trade 暂时占用，直到人工处理；活动创建低频、可提前发布，该代价可接受。
 - `create_status`: 0 创建中、1 已激活、2 需人工处理、3 已中止、4 中止中。
 - 管理端查询 `GET /activities?createStatus=ATTENTION`（默认，返回 MANUAL_REVIEW + ABORTING）；也兼容 `FAILED_MANUAL`/`MANUAL_REVIEW`/`ABORTING`/数字。
+- 已取消活动用同一 `clientRequestId` 重放时返回 `createStatus=CANCELLED`，`activityStatus=4`，不会伪装成可用的 `ACTIVE`。
 - `retry-create`：读草稿 SKU -> 幂等 `reserveForSeckill` -> Tx2 激活；失败继续停在人工状态；活动已结束则拒绝。
 - `abort-create`：先把活动置为 `ABORTING(status=4, create_status=4)` 阻止激活，再调用 trade `abortSeckillReservation`（按已划拨明细释放 + 写 `ABORT:` 流水 + 标记已回收 + 写 ABORTED 墓碑），最后置 `status=4, create_status=3`；重复调用安全；释放失败停在 `ABORTING`，可重试。
 - Job 扫描 `create_status=0 AND created_at < now - stuck-seconds`，标记 `create_status=2, failed_step=STUCK` 并告警；不自动修复。

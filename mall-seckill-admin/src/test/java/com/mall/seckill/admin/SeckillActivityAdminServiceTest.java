@@ -345,7 +345,7 @@ class SeckillActivityAdminServiceTest {
 
         ActivityCreateResponse response = service.create(requestWithId(REQUEST_ID), OPERATOR_ID);
 
-        assertThat(response.createStatus()).isEqualTo("CANCELED");
+        assertThat(response.createStatus()).isEqualTo("CANCELLED");
         assertThat(response.activityStatus()).isEqualTo(4);
         verifyNoInteractions(createTxService, inventoryAllocationPort);
     }

@@ -146,7 +146,7 @@ Tx2（seckill 本地事务）：CAS 激活 status=1/create_status=1/allocated=1 
 失败与人工处理：
 
 - 任一步失败：活动保持隐藏草稿 `status=0`，`create_status=2`（需人工处理），记录 `failed_step/last_error/failed_at`，不自动回滚/重试；`POST /activities` 返回 HTTP `202` + `createStatus=MANUAL_REVIEW` + `activityId`；正常激活返回 `200`。
-- `clientRequestId` 必填：重复创建返回同一活动/状态（含 `activityStatus`，已取消活动不会伪装成可用的 ACTIVE）；同 requestId 不同名称/时间/SKU/价格/数量返回 1007。
+- `clientRequestId` 必填：重复创建返回同一活动/状态（含 `activityStatus`，已取消活动返回 `createStatus=CANCELLED` / `activityStatus=4`，不会伪装成可用的 ACTIVE）；同 requestId 不同名称/时间/SKU/价格/数量返回 1007。
 - `POST /activities/{id}/retry-create`：读取草稿 SKU -> 幂等 `reserveForSeckill` -> Tx2 激活；失败继续人工状态；活动已结束则拒绝。
 - `POST /activities/{id}/abort-create`：先将活动置为 `ABORTING(status=4, create_status=4)`，再调用 `abortSeckillReservation`：
   - 锁预约行，释放所有未回收方向 1 划拨（回补 `inv_stock`，写 `inv_stock_flow` type=3 biz_no=`ABORT:{activityId}:{skuId}`，写方向 2 划拨记录）；
