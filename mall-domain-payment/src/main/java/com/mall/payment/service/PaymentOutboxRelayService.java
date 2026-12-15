@@ -40,6 +40,7 @@ public class PaymentOutboxRelayService {
     private final String workerId = UUID.randomUUID().toString();
     private final AtomicLong pendingGauge = new AtomicLong();
     private final AtomicLong deadGauge = new AtomicLong();
+    private final AtomicLong lastRunGauge = new AtomicLong();
 
     public PaymentOutboxRelayService(PaymentOutboxEventRepository outboxRepository,
                                      ObjectMapper objectMapper,
@@ -57,20 +58,25 @@ public class PaymentOutboxRelayService {
         this.meterRegistry = meterRegistry;
         meterRegistry.gauge("payment_outbox_pending", pendingGauge, AtomicLong::get);
         meterRegistry.gauge("payment_outbox_dead", deadGauge, AtomicLong::get);
+        meterRegistry.gauge("payment_outbox_relay_last_run_timestamp_seconds", lastRunGauge,
+                AtomicLong::get);
     }
 
     /**
      * Job 扫描待处理事件。
      */
     public int relay(int limit) {
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime staleBefore = now.minusSeconds(Math.max(1, properties.getOutboxLeaseSeconds()));
-        List<PaymentOutboxEvent> batch = outboxRepository.findPending(
-                now, staleBefore, Math.max(1, limit));
         int sent = 0;
         try {
+            long leaseSeconds = Math.max(1, properties.getOutboxLeaseSeconds());
+            LocalDateTime scanNow = LocalDateTime.now();
+            List<PaymentOutboxEvent> batch = outboxRepository.findPending(
+                    scanNow, scanNow.minusSeconds(leaseSeconds), Math.max(1, limit));
             for (PaymentOutboxEvent event : batch) {
-                if (outboxRepository.claim(event.id(), workerId, now, staleBefore) != 1) {
+                // 每条事件重新取时间，避免长批次处理时间超过租约后刚 claim 就被其他实例视为过期
+                LocalDateTime claimNow = LocalDateTime.now();
+                LocalDateTime staleBefore = claimNow.minusSeconds(leaseSeconds);
+                if (outboxRepository.claim(event.id(), workerId, claimNow, staleBefore) != 1) {
                     continue;
                 }
                 if (process(event)) {
@@ -78,6 +84,7 @@ public class PaymentOutboxRelayService {
                 }
             }
         } finally {
+            lastRunGauge.set(System.currentTimeMillis() / 1000L);
             refreshGauges();
         }
         return sent;
