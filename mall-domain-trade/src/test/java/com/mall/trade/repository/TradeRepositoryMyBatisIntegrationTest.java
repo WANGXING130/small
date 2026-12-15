@@ -304,6 +304,42 @@ class TradeRepositoryMyBatisIntegrationTest {
         assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(10);
     }
 
+    @Test
+    void shouldReleaseFromSeckillIdempotentlyByBizNo() {
+        long activityId = 9200L;
+        long skuId = 7301L;
+        String bizNo = "RECYCLE:9200:7301";
+        stocks.ensureStock(skuId, 5);
+
+        transactions.execute(status -> {
+            allocationService.releaseFromSeckill(activityId, skuId, 3, bizNo, "秒杀库存回收");
+            return null;
+        });
+        // 远程重试/半成功后重放同一 bizNo：不能再回补普通库存或重复写流水
+        transactions.execute(status -> {
+            allocationService.releaseFromSeckill(activityId, skuId, 3, bizNo, "秒杀库存回收");
+            return null;
+        });
+
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(8);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inv_stock_flow WHERE biz_no = ?",
+                Integer.class, bizNo)).isEqualTo(1);
+        assertThat(allocations.findByBizNo(bizNo)).isPresent()
+                .get()
+                .satisfies(row -> {
+                    assertThat(row.direction()).isEqualTo(2);
+                    assertThat(row.quantity()).isEqualTo(3);
+                });
+
+        assertThatThrownBy(() -> transactions.execute(status -> {
+            allocationService.releaseFromSeckill(activityId, skuId, 4, bizNo, "秒杀库存回收");
+            return null;
+        })).isInstanceOfSatisfying(BizException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
+        assertThat(stocks.find(skuId).orElseThrow().availableStock()).isEqualTo(8);
+    }
+
     private static void createSchema() {
         jdbc.execute("""
                 CREATE TABLE product_sku (

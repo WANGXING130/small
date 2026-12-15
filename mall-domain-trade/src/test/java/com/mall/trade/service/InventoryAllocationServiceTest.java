@@ -8,6 +8,7 @@ import com.mall.trade.api.dto.SeckillStockReservation;
 import com.mall.trade.entity.InvStock;
 import com.mall.trade.entity.SeckillAllocationReservation;
 import com.mall.trade.entity.StockAllocation;
+import com.mall.trade.entity.StockAllocationByBizNo;
 import com.mall.trade.repository.InvStockFlowRepository;
 import com.mall.trade.repository.InvStockRepository;
 import com.mall.trade.repository.SeckillAllocationReservationRepository;
@@ -244,14 +245,44 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldReleaseAndWriteFlows() {
+        when(allocationRepository.insertIfAbsent(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 5))
+                .thenReturn(1);
         when(stockRepository.restore(SKU_ID, 5)).thenReturn(1);
         when(stockRepository.find(SKU_ID))
                 .thenReturn(Optional.of(new InvStock(SKU_ID, 1005, 0)));
 
         service.releaseFromSeckill(ACTIVITY_ID, SKU_ID, 5, BIZ_NO, "秒杀库存回收");
 
+        verify(allocationRepository).insertIfAbsent(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 5);
         verify(flowRepository).insert(SKU_ID, BIZ_NO, 3, 5, 1000, 1005, "秒杀库存回收");
-        verify(allocationRepository).insert(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 5);
+    }
+
+    @Test
+    void shouldTreatDuplicateReleaseWithSameBizNoAsSuccess() {
+        when(allocationRepository.insertIfAbsent(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 5))
+                .thenReturn(0);
+        when(allocationRepository.findByBizNo(BIZ_NO))
+                .thenReturn(Optional.of(new StockAllocationByBizNo(
+                        ACTIVITY_ID, SKU_ID, 5, 2, 1)));
+
+        service.releaseFromSeckill(ACTIVITY_ID, SKU_ID, 5, BIZ_NO, "秒杀库存回收");
+
+        verifyNoInteractions(stockRepository, flowRepository);
+    }
+
+    @Test
+    void shouldRejectDuplicateReleaseWithDifferentBizNoPayload() {
+        when(allocationRepository.insertIfAbsent(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 6))
+                .thenReturn(0);
+        when(allocationRepository.findByBizNo(BIZ_NO))
+                .thenReturn(Optional.of(new StockAllocationByBizNo(
+                        ACTIVITY_ID, SKU_ID, 5, 2, 1)));
+
+        assertThatThrownBy(() -> service.releaseFromSeckill(
+                ACTIVITY_ID, SKU_ID, 6, BIZ_NO, "秒杀库存回收"))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
+        verifyNoInteractions(stockRepository, flowRepository);
     }
 
     @Test
@@ -263,17 +294,21 @@ class InventoryAllocationServiceTest {
 
     @Test
     void shouldRejectWhenStockRowMissing() {
+        when(allocationRepository.insertIfAbsent(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 5))
+                .thenReturn(1);
         when(stockRepository.restore(SKU_ID, 5)).thenReturn(0);
 
         assertThatThrownBy(() -> service.releaseFromSeckill(
                 ACTIVITY_ID, SKU_ID, 5, BIZ_NO, "秒杀库存回收"))
                 .isInstanceOfSatisfying(BizException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.SKU_NOT_FOUND));
-        verifyNoInteractions(flowRepository, allocationRepository);
+        verifyNoInteractions(flowRepository);
     }
 
     @Test
     void shouldRejectWhenStockMissingAfterRestore() {
+        when(allocationRepository.insertIfAbsent(ACTIVITY_ID, SKU_ID, BIZ_NO, 2, 5))
+                .thenReturn(1);
         when(stockRepository.restore(SKU_ID, 5)).thenReturn(1);
         when(stockRepository.find(SKU_ID)).thenReturn(Optional.empty());
 

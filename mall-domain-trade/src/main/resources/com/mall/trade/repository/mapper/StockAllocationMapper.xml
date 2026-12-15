@@ -10,6 +10,21 @@
         ]]>
     </insert>
 
+    <insert id="insertIfAbsent">
+        <![CDATA[
+        INSERT IGNORE INTO stock_allocation(activity_id, sku_id, biz_no, direction, quantity, status)
+        VALUES (#{activityId}, #{skuId}, #{bizNo}, #{direction}, #{quantity}, 1)
+        ]]>
+    </insert>
+
+    <select id="findByBizNo" resultType="com.mall.trade.entity.StockAllocationByBizNo">
+        <![CDATA[
+        SELECT activity_id AS activityId, sku_id AS skuId, quantity, direction, status
+        FROM stock_allocation
+        WHERE biz_no = #{bizNo} FOR UPDATE
+        ]]>
+    </select>
+
     <select id="findByActivityIdAndDirection"
             resultType="com.mall.trade.entity.StockAllocation">
         <![CDATA[
