@@ -32,6 +32,7 @@ class PaymentOutboxWriterTest {
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(outboxRepository).append(eventIdCaptor.capture(),
                 eq(PaymentOutboxWriter.EVENT_TYPE_REFUND_COMPENSATION), payloadCaptor.capture());
+        // outbox writer only appends inside the local transaction; relay handles dispatch
         assertThat(eventId).isEqualTo(eventIdCaptor.getValue());
         assertThat(eventId).isNotBlank();
 

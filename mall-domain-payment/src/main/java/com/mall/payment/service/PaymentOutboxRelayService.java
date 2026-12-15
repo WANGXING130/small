@@ -8,7 +8,7 @@ import com.mall.seckill.api.dto.SeckillOrderLine;
 import com.mall.seckill.api.port.SeckillOrderQueryPort;
 import com.mall.seckill.api.port.SeckillRefundStatePort;
 import com.mall.trade.api.port.RefundStockPort;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -16,15 +16,16 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 支付退款补偿 outbox relay：
- * - 在本地事务外执行库存回补与秒杀退款终态任务登记；
- * - 失败退避重试，超限进入死信；
- * - 补偿动作自身幂等（库存流水唯一键 / 退款任务按 refundNo 幂等）。
+ * - 本地事务外执行库存回补与秒杀退款终态任务登记；
+ * - 基于 claimed_by/claimed_at 租约 claim，多实例或重入时同一事件只由一个 worker 处理；
+ * - 失败退避重试，超限进入死信；补偿动作自身幂等（库存流水唯一键 / 退款任务按 refundNo 幂等）。
  */
 @Service
-@RequiredArgsConstructor
 public class PaymentOutboxRelayService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentOutboxRelayService.class);
@@ -35,40 +36,51 @@ public class PaymentOutboxRelayService {
     private final SeckillOrderQueryPort seckillOrderQueryPort;
     private final SeckillRefundStatePort seckillRefundStatePort;
     private final PaymentProperties properties;
+    private final MeterRegistry meterRegistry;
+    private final String workerId = UUID.randomUUID().toString();
+    private final AtomicLong pendingGauge = new AtomicLong();
+    private final AtomicLong deadGauge = new AtomicLong();
+
+    public PaymentOutboxRelayService(PaymentOutboxEventRepository outboxRepository,
+                                     ObjectMapper objectMapper,
+                                     RefundStockPort refundStockPort,
+                                     SeckillOrderQueryPort seckillOrderQueryPort,
+                                     SeckillRefundStatePort seckillRefundStatePort,
+                                     PaymentProperties properties,
+                                     MeterRegistry meterRegistry) {
+        this.outboxRepository = outboxRepository;
+        this.objectMapper = objectMapper;
+        this.refundStockPort = refundStockPort;
+        this.seckillOrderQueryPort = seckillOrderQueryPort;
+        this.seckillRefundStatePort = seckillRefundStatePort;
+        this.properties = properties;
+        this.meterRegistry = meterRegistry;
+        meterRegistry.gauge("payment_outbox_pending", pendingGauge, AtomicLong::get);
+        meterRegistry.gauge("payment_outbox_dead", deadGauge, AtomicLong::get);
+    }
 
     /**
      * Job 扫描待处理事件。
      */
     public int relay(int limit) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime staleBefore = now.minusSeconds(Math.max(1, properties.getOutboxLeaseSeconds()));
         List<PaymentOutboxEvent> batch = outboxRepository.findPending(
-                LocalDateTime.now(), Math.max(1, limit));
+                now, staleBefore, Math.max(1, limit));
         int sent = 0;
-        for (PaymentOutboxEvent event : batch) {
-            if (process(event)) {
-                sent++;
+        try {
+            for (PaymentOutboxEvent event : batch) {
+                if (outboxRepository.claim(event.id(), workerId, now, staleBefore) != 1) {
+                    continue;
+                }
+                if (process(event)) {
+                    sent++;
+                }
             }
+        } finally {
+            refreshGauges();
         }
         return sent;
-    }
-
-    /**
-     * 退款事务提交后立即 best-effort 处理一次；失败时事件保留 pending 由 Job 重试。
-     */
-    public boolean processEvent(String eventId) {
-        if (eventId == null || eventId.isBlank()) {
-            return false;
-        }
-        try {
-            Optional<PaymentOutboxEvent> found = outboxRepository.findByEventId(eventId);
-            if (found.isEmpty() || found.get().status() != 0) {
-                return false;
-            }
-            return process(found.get());
-        } catch (RuntimeException e) {
-            log.error("payment outbox immediate dispatch failed, job will retry. eventId={}",
-                    eventId, e);
-            return false;
-        }
     }
 
     private boolean process(PaymentOutboxEvent event) {
@@ -77,6 +89,7 @@ public class PaymentOutboxRelayService {
                     event.payload(), PaymentRefundCompensationEvent.class);
             compensate(payload);
             outboxRepository.markSent(event.id());
+            meterRegistry.counter("payment_outbox_relayed_total").increment();
             return true;
         } catch (Exception e) {
             int maxAttempts = Math.max(1, properties.getOutboxMaxAttempts());
@@ -91,9 +104,11 @@ public class PaymentOutboxRelayService {
                         event.eventId(), markError);
             }
             if (dead) {
+                meterRegistry.counter("payment_outbox_dead_total").increment();
                 log.error("payment outbox event dead. eventId={}, payload={}",
                         event.eventId(), event.payload(), e);
             } else {
+                meterRegistry.counter("payment_outbox_retry_total").increment();
                 log.warn("payment outbox event failed, retry later. eventId={}, payload={}",
                         event.eventId(), event.payload(), e);
             }
@@ -115,5 +130,14 @@ public class PaymentOutboxRelayService {
             return;
         }
         refundStockPort.restore(PaymentOrderGateway.BIZ_NORMAL, payload.orderNo());
+    }
+
+    private void refreshGauges() {
+        try {
+            pendingGauge.set(outboxRepository.countByStatus(0));
+            deadGauge.set(outboxRepository.countByStatus(2));
+        } catch (RuntimeException e) {
+            log.warn("failed to refresh payment outbox gauges", e);
+        }
     }
 }

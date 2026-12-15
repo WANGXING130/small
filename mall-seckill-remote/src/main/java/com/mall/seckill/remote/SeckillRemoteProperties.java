@@ -1,12 +1,10 @@
-package com.mall.seckill.service.client;
+package com.mall.seckill.remote;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
 /**
  * 单体 payment/close 调用独立 mall-seckill 内部 API 的配置。
  */
-@Component
 @ConfigurationProperties(prefix = "seckill.remote")
 public class SeckillRemoteProperties {
 

@@ -3,6 +3,8 @@ package com.mall.trade.service;
 import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.api.port.PayableOrderPort;
 import com.mall.trade.repository.NormalOrderRepository;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -12,6 +14,7 @@ import lombok.RequiredArgsConstructor;
  * 普通订单的支付端口实现；支付域只依赖 {@link PayableOrderPort}，不直接访问 trade.repository。
  */
 @Service
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RequiredArgsConstructor
 public class NormalOrderPaymentAdapter implements PayableOrderPort {
 

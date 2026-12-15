@@ -19,7 +19,16 @@ public interface PaymentOutboxEventMapper {
 
     PaymentOutboxEvent findByEventId(@Param("eventId") String eventId);
 
-    List<PaymentOutboxEvent> findPending(@Param("now") LocalDateTime now, @Param("limit") int limit);
+    List<PaymentOutboxEvent> findPending(@Param("now") LocalDateTime now,
+                                         @Param("staleBefore") LocalDateTime staleBefore,
+                                         @Param("limit") int limit);
+
+    int claim(@Param("id") long id,
+              @Param("workerId") String workerId,
+              @Param("now") LocalDateTime now,
+              @Param("staleBefore") LocalDateTime staleBefore);
+
+    int countByStatus(@Param("status") int status);
 
     int markSent(@Param("id") long id);
 

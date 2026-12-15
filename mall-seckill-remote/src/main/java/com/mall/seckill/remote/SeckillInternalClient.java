@@ -1,4 +1,4 @@
-package com.mall.seckill.service.client;
+package com.mall.seckill.remote;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -7,13 +7,9 @@ import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.payment.api.dto.PayableOrder;
 import com.mall.seckill.api.dto.SeckillOrderLine;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -27,8 +23,6 @@ import java.util.Optional;
  *
  * <p>显式配置 connect/read 超时；网络异常映射 SYSTEM_BUSY，业务错误按 code 映射。</p>
  */
-@Component
-@ConditionalOnProperty(prefix = "seckill.remote", name = "enabled", havingValue = "true")
 public class SeckillInternalClient {
 
     private static final String ORDERS_PATH = "/internal/seckill/orders/{orderNo}";
@@ -39,12 +33,17 @@ public class SeckillInternalClient {
     private final ObjectMapper objectMapper;
     private final String internalToken;
 
-    @Autowired
     public SeckillInternalClient(ObjectMapper objectMapper,
                                  SeckillRemoteProperties properties,
-                                 @Value("${seckill.internal.token:}") String internalToken) {
-        this(objectMapper, internalToken, buildRestClient(properties.getBaseUrl(),
-                properties.getConnectTimeoutMs(), properties.getReadTimeoutMs()));
+                                 String internalToken) {
+        if (internalToken == null || internalToken.isBlank()) {
+            throw new IllegalStateException(
+                    "seckill.internal.token must not be blank when seckill.remote.enabled=true");
+        }
+        this.objectMapper = objectMapper;
+        this.internalToken = internalToken;
+        this.restClient = buildRestClient(properties.getBaseUrl(),
+                properties.getConnectTimeoutMs(), properties.getReadTimeoutMs());
     }
 
     /**
@@ -152,9 +151,6 @@ public class SeckillInternalClient {
         } catch (RestClientException e) {
             throw new BizException(ErrorCode.SYSTEM_BUSY,
                     "seckill internal api request failed: " + e.getMessage());
-        }
-        if (notFoundAsEmpty && raw.status() == 404) {
-            return null;
         }
         JsonNode root;
         try {

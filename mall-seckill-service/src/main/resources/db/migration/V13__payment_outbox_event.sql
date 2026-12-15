@@ -10,6 +10,8 @@ CREATE TABLE `payment_outbox_event` (
     `last_error`    VARCHAR(255)    NULL,
     `created_at`    DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `sent_at`       DATETIME(3)     NULL,
+    `claimed_by`    VARCHAR(64)     NULL,
+    `claimed_at`    DATETIME(3)     NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_event_id` (`event_id`),
     KEY `idx_status_retry` (`status`, `next_retry_at`)

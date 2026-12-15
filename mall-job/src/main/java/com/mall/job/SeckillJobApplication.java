@@ -10,6 +10,7 @@ import com.mall.seckill.core.config.SeckillCoreConfiguration;
 import com.mall.seckill.core.config.SeckillJobConfiguration;
 import com.mall.seckill.core.config.SeckillRefundConfiguration;
 import com.mall.seckill.core.config.SeckillStartupConfiguration;
+import com.mall.seckill.remote.SeckillRemoteClientConfiguration;
 import com.mall.trade.TradeModuleConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -29,6 +30,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         SeckillRefundConfiguration.class,
         SeckillJobConfiguration.class,
         SeckillStartupConfiguration.class,
+        SeckillRemoteClientConfiguration.class,
         SeckillAdminConfiguration.class
 })
 public class SeckillJobApplication {

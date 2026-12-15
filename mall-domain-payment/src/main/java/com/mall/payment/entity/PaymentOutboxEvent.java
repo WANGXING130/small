@@ -15,5 +15,7 @@ public record PaymentOutboxEvent(
         LocalDateTime nextRetryAt,
         String lastError,
         LocalDateTime createdAt,
-        LocalDateTime sentAt) {
+        LocalDateTime sentAt,
+        String claimedBy,
+        LocalDateTime claimedAt) {
 }

@@ -28,8 +28,17 @@ public class PaymentOutboxEventRepository {
         return Optional.ofNullable(mapper.findByEventId(eventId));
     }
 
-    public List<PaymentOutboxEvent> findPending(LocalDateTime now, int limit) {
-        return mapper.findPending(now, limit);
+    public List<PaymentOutboxEvent> findPending(LocalDateTime now, LocalDateTime staleBefore,
+                                                int limit) {
+        return mapper.findPending(now, staleBefore, limit);
+    }
+
+    public int claim(long id, String workerId, LocalDateTime now, LocalDateTime staleBefore) {
+        return mapper.claim(id, workerId, now, staleBefore);
+    }
+
+    public int countByStatus(int status) {
+        return mapper.countByStatus(status);
     }
 
     public int markSent(long id) {

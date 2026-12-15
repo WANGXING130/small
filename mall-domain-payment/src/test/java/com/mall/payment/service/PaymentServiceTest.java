@@ -55,8 +55,6 @@ class PaymentServiceTest {
     private RefundStockPort refundStockPort;
     @Mock
     private PaymentOutboxWriter paymentOutboxWriter;
-    @Mock
-    private PaymentOutboxRelayService paymentOutboxRelayService;
 
     private PaymentService service;
 
@@ -64,7 +62,7 @@ class PaymentServiceTest {
     void setUp() {
         service = new PaymentService(payOrderRepository, payRefundRepository, orderGateway,
                 payNoGenerator, refundNoGenerator, refundStockPort, paymentOutboxWriter,
-                paymentOutboxRelayService, TransactionOperations.withoutTransaction());
+                TransactionOperations.withoutTransaction());
     }
 
     @Test
@@ -204,7 +202,7 @@ class PaymentServiceTest {
         assertThat(response.status()).isEqualTo("SUCCESS");
         verify(refundStockPort).restore(1, ORDER_NO);
         verify(payRefundRepository).insert("R-1", PAY_NO, 1, ORDER_NO, USER_ID, AMOUNT, "test");
-        verifyNoInteractions(paymentOutboxWriter, paymentOutboxRelayService);
+        verifyNoInteractions(paymentOutboxWriter);
     }
 
     @Test
@@ -231,7 +229,6 @@ class PaymentServiceTest {
                 ORDER_NO, USER_ID, AMOUNT, "test");
         verify(paymentOutboxWriter).appendRefundCompensation("R-1", PAY_NO,
                 PaymentOrderGateway.BIZ_SECKILL, ORDER_NO);
-        verify(paymentOutboxRelayService).processEvent("evt-1");
         verify(refundStockPort, never()).restore(anyInt(), anyString());
         verify(refundStockPort, never()).restoreSeckillLine(anyString(), anyLong(), anyInt());
     }
@@ -254,7 +251,8 @@ class PaymentServiceTest {
 
         assertThat(response.status()).isEqualTo("SUCCESS");
         verify(orderGateway, never()).markRefunded(anyInt(), anyString());
-        verify(paymentOutboxRelayService).processEvent("evt-1");
+        verify(paymentOutboxWriter).appendRefundCompensation("R-1", PAY_NO,
+                PaymentOrderGateway.BIZ_SECKILL, ORDER_NO);
         verifyNoInteractions(refundStockPort);
     }
 
@@ -273,7 +271,7 @@ class PaymentServiceTest {
         verify(payOrderRepository, never()).markRefunded(anyString());
         verify(payRefundRepository, never()).insert(anyString(), anyString(), anyInt(), anyString(),
                 anyLong(), any(), anyString());
-        verifyNoInteractions(paymentOutboxWriter, paymentOutboxRelayService, refundStockPort);
+        verifyNoInteractions(paymentOutboxWriter, refundStockPort);
     }
 
     @Test
@@ -290,7 +288,7 @@ class PaymentServiceTest {
         verify(refundStockPort, never()).restore(anyInt(), anyString());
         verify(payRefundRepository, never()).insert(anyString(), anyString(), anyInt(), anyString(),
                 anyLong(), any(), anyString());
-        verifyNoInteractions(paymentOutboxWriter, paymentOutboxRelayService);
+        verifyNoInteractions(paymentOutboxWriter);
     }
 
     @Test
@@ -304,7 +302,7 @@ class PaymentServiceTest {
         assertThat(response.refundNo()).isEqualTo("R-1");
         verify(payOrderRepository, never()).markRefunded(anyString());
         verify(refundStockPort, never()).restore(anyInt(), anyString());
-        verifyNoInteractions(paymentOutboxWriter, paymentOutboxRelayService);
+        verifyNoInteractions(paymentOutboxWriter);
     }
 
     @Test
@@ -317,6 +315,25 @@ class PaymentServiceTest {
                 .isInstanceOfSatisfying(BizException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_STATUS_ILLEGAL));
         verify(payOrderRepository, never()).markRefunded(anyString());
+    }
+
+    @Test
+    void shouldRecoverSeckillRefundLocallyWhenRemoteOrderAlreadyRefunded() {
+        when(payRefundRepository.findByPayNo(PAY_NO)).thenReturn(Optional.empty());
+        when(payOrderRepository.findByPayNoForUpdate(PAY_NO))
+                .thenReturn(Optional.of(pay(1, PaymentOrderGateway.BIZ_SECKILL)));
+        when(payOrderRepository.markRefunded(PAY_NO)).thenReturn(1);
+        when(refundNoGenerator.next()).thenReturn("R-REC");
+
+        boolean recovered = service.recoverSeckillRefund(
+                pay(1, PaymentOrderGateway.BIZ_SECKILL));
+
+        assertThat(recovered).isTrue();
+        verify(payRefundRepository).insert("R-REC", PAY_NO,
+                PaymentOrderGateway.BIZ_SECKILL, ORDER_NO, USER_ID, AMOUNT,
+                "REMOTE_ORDER_REFUNDED_RECOVERY");
+        verify(paymentOutboxWriter).appendRefundCompensation("R-REC", PAY_NO,
+                PaymentOrderGateway.BIZ_SECKILL, ORDER_NO);
     }
 
     private static PayableOrder order(int status, LocalDateTime expireTime) {

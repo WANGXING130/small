@@ -31,12 +31,14 @@ class PaymentReconcileServiceTest {
     private PayOrderRepository payOrderRepository;
     @Mock
     private PaymentOrderGateway orderGateway;
+    @Mock
+    private PaymentService paymentService;
 
     private PaymentReconcileService service;
 
     @BeforeEach
     void setUp() {
-        service = new PaymentReconcileService(payOrderRepository, orderGateway);
+        service = new PaymentReconcileService(payOrderRepository, orderGateway, paymentService);
     }
 
     @Test
@@ -77,6 +79,26 @@ class PaymentReconcileServiceTest {
         assertThat(result.fixed()).isZero();
         assertThat(result.needsRefund()).isEqualTo(1);
         verify(orderGateway, never()).markPaid((int) BIZ_TYPE, ORDER_NO);
+    }
+
+    @Test
+    void shouldAutoRecoverSeckillRefundWhenRemoteOrderAlreadyRefunded() {
+        String orderNo = "S-1";
+        PayOrder seckillPay = new PayOrder(1L, PAY_NO, PaymentOrderGateway.BIZ_SECKILL,
+                orderNo, 1L, new BigDecimal("10.00"), 1, null, LocalDateTime.now());
+        PayableOrder refundedOrder = new PayableOrder(PaymentOrderGateway.BIZ_SECKILL,
+                orderNo, 1L, new BigDecimal("10.00"), 3, future());
+        when(payOrderRepository.findPaidAfter(0, 200)).thenReturn(List.of(seckillPay));
+        when(orderGateway.find(PaymentOrderGateway.BIZ_SECKILL, orderNo))
+                .thenReturn(Optional.of(refundedOrder));
+        when(paymentService.recoverSeckillRefund(seckillPay)).thenReturn(true);
+
+        PaymentReconcileResult result = service.reconcile(200);
+
+        assertThat(result.anomalies()).isEqualTo(1);
+        assertThat(result.fixed()).isEqualTo(1);
+        assertThat(result.needsRefund()).isZero();
+        verify(paymentService).recoverSeckillRefund(seckillPay);
     }
 
     @Test

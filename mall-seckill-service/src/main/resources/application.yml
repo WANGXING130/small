@@ -62,9 +62,9 @@ seckill:
     # /internal/** 内部 API 校验 token；未配置时 fail-closed
     token: ${INTERNAL_API_TOKEN:}
   remote:
-    # 切流阶段：payment/close 通过 HTTP 调用 mall-seckill 内部 API；默认开启，回滚/仅单体本地运行设 false
+    # 切流阶段：仅当网关已切流、单体秒杀写入口停用且数据已迁移时显式设置 SECKILL_REMOTE_ENABLED=true
     # 支付/退款远程调用已移到本地事务外，并通过 payment_outbox_event 补偿库存回补与秒杀终态任务
-    enabled: ${SECKILL_REMOTE_ENABLED:true}
+    enabled: ${SECKILL_REMOTE_ENABLED:false}
     base-url: ${SECKILL_SERVICE_URL:http://localhost:8082}
     connect-timeout-ms: ${SECKILL_CLIENT_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${SECKILL_CLIENT_READ_TIMEOUT_MS:5000}

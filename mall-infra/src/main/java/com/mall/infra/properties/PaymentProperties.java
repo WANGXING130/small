@@ -18,6 +18,7 @@ public class PaymentProperties {
     private int outboxMaxAttempts = 10;
     private long outboxBackoffSeconds = 30;
     private long outboxIntervalMs = 5000;
+    private long outboxLeaseSeconds = 60;
 
     public long getReconcileIntervalMs() {
         return reconcileIntervalMs;
@@ -97,5 +98,13 @@ public class PaymentProperties {
 
     public void setOutboxIntervalMs(long outboxIntervalMs) {
         this.outboxIntervalMs = outboxIntervalMs;
+    }
+
+    public long getOutboxLeaseSeconds() {
+        return outboxLeaseSeconds;
+    }
+
+    public void setOutboxLeaseSeconds(long outboxLeaseSeconds) {
+        this.outboxLeaseSeconds = outboxLeaseSeconds;
     }
 }

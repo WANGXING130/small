@@ -55,6 +55,14 @@ seckill:
   token:
     secret: dev-secret-change-me
     ttl-seconds: 60
+  internal:
+    token: ${INTERNAL_API_TOKEN:}
+  remote:
+    # 与 mall-seckill-service 使用同一套切流开关；默认关闭，切流时显式 SECKILL_REMOTE_ENABLED=true
+    enabled: ${SECKILL_REMOTE_ENABLED:false}
+    base-url: ${SECKILL_SERVICE_URL:http://localhost:8082}
+    connect-timeout-ms: ${SECKILL_CLIENT_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${SECKILL_CLIENT_READ_TIMEOUT_MS:5000}
   state:
     retention-hours: 72
   lock:
@@ -67,6 +75,10 @@ seckill:
       timeout-millis: 2000
   job:
     mode: scheduling
+    # 切流停单体秒杀 Job 时只关闭 seckill-enabled，保留 payment outbox/reconcile 与普通订单关单
+    seckill-enabled: ${SECKILL_JOB_SECKILL_ENABLED:true}
+    payment-enabled: ${SECKILL_JOB_PAYMENT_ENABLED:true}
+    normal-order-enabled: ${SECKILL_JOB_NORMAL_ORDER_ENABLED:true}
     xxl:
       admin-addresses: ""
       access-token: ""

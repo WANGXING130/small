@@ -91,6 +91,8 @@ class PayRepositoryMyBatisIntegrationTest {
                       last_error VARCHAR(255),
                       created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                       sent_at DATETIME(3),
+                      claimed_by VARCHAR(64),
+                      claimed_at DATETIME(3),
                       UNIQUE KEY uk_event_id (event_id)
                     ) ENGINE=InnoDB
                     """);
@@ -175,20 +177,33 @@ class PayRepositoryMyBatisIntegrationTest {
             assertThat(event.retryCount()).isZero();
             assertThat(event.eventType()).isEqualTo("REFUND_COMPENSATION");
             assertThat(event.payload()).contains("R-1");
-            assertThat(mapper.findPending(LocalDateTime.now().plusSeconds(1), 10))
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime staleBefore = now.minusSeconds(60);
+            LocalDateTime dueNow = now.plusSeconds(1);
+            assertThat(mapper.findPending(dueNow, staleBefore, 10))
                     .extracting(PaymentOutboxEvent::eventId)
                     .contains("e-1");
+            assertThat(mapper.claim(event.id(), "worker-1", dueNow, staleBefore)).isEqualTo(1);
+            assertThat(mapper.claim(event.id(), "worker-2", dueNow, staleBefore)).isZero();
+            assertThat(mapper.findPending(dueNow, staleBefore, 10)).isEmpty();
 
-            assertThat(mapper.markRetry(event.id(), LocalDateTime.now().plusSeconds(30),
+            LocalDateTime staleNow = now.plusSeconds(120);
+            assertThat(mapper.claim(event.id(), "worker-2", staleNow,
+                    staleNow.minusSeconds(60))).isEqualTo(1);
+            assertThat(mapper.markRetry(event.id(), now.plusSeconds(30),
                     "retry-error", 2)).isEqualTo(1);
             PaymentOutboxEvent retried = mapper.findByEventId("e-1");
             assertThat(retried.retryCount()).isEqualTo(1);
             assertThat(retried.lastError()).isEqualTo("retry-error");
+            assertThat(retried.claimedBy()).isNull();
+            assertThat(retried.claimedAt()).isNull();
+            assertThat(mapper.countByStatus(0)).isEqualTo(1);
 
             assertThat(mapper.markSent(event.id())).isEqualTo(1);
             PaymentOutboxEvent sent = mapper.findByEventId("e-1");
             assertThat(sent.status()).isEqualTo(1);
             assertThat(sent.sentAt()).isNotNull();
+            assertThat(mapper.countByStatus(1)).isEqualTo(1);
             assertThat(mapper.markSent(event.id())).isZero();
         }
     }

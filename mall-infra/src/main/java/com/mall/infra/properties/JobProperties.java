@@ -13,6 +13,13 @@ public class JobProperties {
      */
     private String mode = "scheduling";
     private Xxl xxl = new Xxl();
+    /**
+     * scheduling 模式下按域停用任务：切流停单体秒杀 Job 时只关 seckillEnabled，
+     * 保留 payment outbox/reconcile 与普通订单关单。
+     */
+    private boolean seckillEnabled = true;
+    private boolean paymentEnabled = true;
+    private boolean normalOrderEnabled = true;
     private long closeIntervalMs = 30000;
     private int closeBatch = 200;
     private long normalCloseIntervalMs = 30000;
@@ -37,6 +44,30 @@ public class JobProperties {
 
     public void setXxl(Xxl xxl) {
         this.xxl = xxl;
+    }
+
+    public boolean isSeckillEnabled() {
+        return seckillEnabled;
+    }
+
+    public void setSeckillEnabled(boolean seckillEnabled) {
+        this.seckillEnabled = seckillEnabled;
+    }
+
+    public boolean isPaymentEnabled() {
+        return paymentEnabled;
+    }
+
+    public void setPaymentEnabled(boolean paymentEnabled) {
+        this.paymentEnabled = paymentEnabled;
+    }
+
+    public boolean isNormalOrderEnabled() {
+        return normalOrderEnabled;
+    }
+
+    public void setNormalOrderEnabled(boolean normalOrderEnabled) {
+        this.normalOrderEnabled = normalOrderEnabled;
     }
 
     public long getCloseIntervalMs() {

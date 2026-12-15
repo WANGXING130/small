@@ -8,6 +8,7 @@ import com.mall.seckill.api.dto.SeckillOrderLine;
 import com.mall.seckill.api.port.SeckillOrderQueryPort;
 import com.mall.seckill.api.port.SeckillRefundStatePort;
 import com.mall.trade.api.port.RefundStockPort;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -42,10 +43,18 @@ class PaymentOutboxRelayServiceTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final PaymentProperties properties = new PaymentProperties();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
     private PaymentOutboxRelayService service() {
         return new PaymentOutboxRelayService(outboxRepository, objectMapper, refundStockPort,
-                seckillOrderQueryPort, seckillRefundStatePort, properties);
+                seckillOrderQueryPort, seckillRefundStatePort, properties, registry);
+    }
+
+    private void stubPendingAndClaim(long id, PaymentOutboxEvent event) {
+        when(outboxRepository.findPending(any(LocalDateTime.class), any(LocalDateTime.class),
+                eq(10))).thenReturn(List.of(event));
+        when(outboxRepository.claim(eq(id), anyString(), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(1);
     }
 
     @Test
@@ -53,8 +62,7 @@ class PaymentOutboxRelayServiceTest {
         PaymentOutboxEvent event = event(1L, "e-1",
                 new PaymentRefundCompensationEvent("R-1", "P-1",
                         PaymentOrderGateway.BIZ_SECKILL, "S-1"));
-        when(outboxRepository.findPending(any(LocalDateTime.class), eq(10)))
-                .thenReturn(List.of(event));
+        stubPendingAndClaim(1L, event);
         when(seckillOrderQueryPort.findLine("S-1"))
                 .thenReturn(Optional.of(new SeckillOrderLine(2001L, 1)));
 
@@ -68,18 +76,22 @@ class PaymentOutboxRelayServiceTest {
     }
 
     @Test
-    void shouldRestoreNormalStockWithoutSeckillCalls() throws Exception {
+    void shouldRestoreNormalStockAndRefreshGauges() throws Exception {
         PaymentOutboxEvent event = event(2L, "e-2",
                 new PaymentRefundCompensationEvent("R-2", "P-2",
                         PaymentOrderGateway.BIZ_NORMAL, "N-2"));
-        when(outboxRepository.findPending(any(LocalDateTime.class), eq(10)))
-                .thenReturn(List.of(event));
+        stubPendingAndClaim(2L, event);
+        when(outboxRepository.countByStatus(0)).thenReturn(3);
+        when(outboxRepository.countByStatus(2)).thenReturn(1);
 
-        assertThat(service().relay(10)).isEqualTo(1);
+        PaymentOutboxRelayService service = service();
+        assertThat(service.relay(10)).isEqualTo(1);
 
         verify(refundStockPort).restore(PaymentOrderGateway.BIZ_NORMAL, "N-2");
         verify(outboxRepository).markSent(2L);
         verifyNoInteractions(seckillOrderQueryPort, seckillRefundStatePort);
+        assertThat(registry.get("payment_outbox_pending").gauge().value()).isEqualTo(3.0);
+        assertThat(registry.get("payment_outbox_dead").gauge().value()).isEqualTo(1.0);
     }
 
     @Test
@@ -87,8 +99,7 @@ class PaymentOutboxRelayServiceTest {
         PaymentOutboxEvent event = event(3L, "e-3",
                 new PaymentRefundCompensationEvent("R-3", "P-3",
                         PaymentOrderGateway.BIZ_SECKILL, "S-3"));
-        when(outboxRepository.findPending(any(LocalDateTime.class), eq(10)))
-                .thenReturn(List.of(event));
+        stubPendingAndClaim(3L, event);
         when(seckillOrderQueryPort.findLine("S-3")).thenReturn(Optional.empty());
 
         assertThat(service().relay(10)).isEqualTo(1);
@@ -107,9 +118,8 @@ class PaymentOutboxRelayServiceTest {
                         PaymentOrderGateway.BIZ_SECKILL, "S-4"));
         event = new PaymentOutboxEvent(event.id(), event.eventId(), event.eventType(),
                 event.payload(), 0, 1, event.nextRetryAt(), null,
-                event.createdAt(), null);
-        when(outboxRepository.findPending(any(LocalDateTime.class), eq(10)))
-                .thenReturn(List.of(event));
+                event.createdAt(), null, null, null);
+        stubPendingAndClaim(4L, event);
         when(seckillOrderQueryPort.findLine("S-4"))
                 .thenThrow(new IllegalStateException("remote down"));
 
@@ -122,25 +132,25 @@ class PaymentOutboxRelayServiceTest {
     }
 
     @Test
-    void shouldProcessEventByIdAndIgnoreNonPending() throws Exception {
-        PaymentOutboxEvent pending = event(5L, "e-5",
+    void shouldSkipEventWhenClaimLost() throws Exception {
+        PaymentOutboxEvent event = event(5L, "e-5",
                 new PaymentRefundCompensationEvent("R-5", "P-5",
                         PaymentOrderGateway.BIZ_NORMAL, "N-5"));
-        when(outboxRepository.findByEventId("e-5")).thenReturn(Optional.of(pending));
-        when(outboxRepository.findByEventId("missing")).thenReturn(Optional.empty());
+        when(outboxRepository.findPending(any(LocalDateTime.class), any(LocalDateTime.class),
+                eq(10))).thenReturn(List.of(event));
+        when(outboxRepository.claim(eq(5L), anyString(), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(0);
 
-        assertThat(service().processEvent("e-5")).isTrue();
-        assertThat(service().processEvent("missing")).isFalse();
-        assertThat(service().processEvent(null)).isFalse();
+        assertThat(service().relay(10)).isZero();
 
-        verify(refundStockPort).restore(PaymentOrderGateway.BIZ_NORMAL, "N-5");
-        verify(outboxRepository).markSent(5L);
+        verify(outboxRepository, never()).markSent(anyLong());
+        verifyNoInteractions(refundStockPort, seckillOrderQueryPort, seckillRefundStatePort);
     }
 
     private PaymentOutboxEvent event(long id, String eventId,
                                      PaymentRefundCompensationEvent payload) throws Exception {
         return new PaymentOutboxEvent(id, eventId, "REFUND_COMPENSATION",
                 objectMapper.writeValueAsString(payload), 0, 0,
-                LocalDateTime.now(), null, LocalDateTime.now(), null);
+                LocalDateTime.now(), null, LocalDateTime.now(), null, null, null);
     }
 }

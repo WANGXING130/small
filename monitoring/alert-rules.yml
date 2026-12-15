@@ -91,6 +91,33 @@ groups:
           summary: "关单 outbox 投递失败重试"
           description: "事件仍会退避重试；持续出现时检查 RocketMQ 可用性"
 
+      - alert: PaymentOutboxDead
+        expr: increase(payment_outbox_dead_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "支付退款 outbox 补偿进入死信"
+          description: "退款库存回补或秒杀退款终态登记重试耗尽，需要检查远端 seckill/trade 或人工重放 payment_outbox_event"
+
+      - alert: PaymentOutboxRetry
+        expr: increase(payment_outbox_retry_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "支付退款 outbox 补偿失败重试"
+          description: "补偿动作仍会退避重试；持续出现时检查远端 seckill/trade 可用性"
+
+      - alert: PaymentOutboxPending
+        expr: payment_outbox_pending > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "支付退款 outbox 存在长时间未处理事件"
+          description: "检查 mall-job payment outbox relay 是否运行、是否被错误关闭或补偿持续失败"
+
       - alert: OrderCloseDlq
         expr: increase(order_close_dlq_total[5m]) > 0
         for: 1m
