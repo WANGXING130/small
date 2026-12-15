@@ -20,6 +20,13 @@ public interface SeckillRefundTaskMapper {
                @Param("skuId") long skuId,
                @Param("userId") long userId);
 
+    int insertIgnore(@Param("refundNo") String refundNo,
+                     @Param("orderNo") String orderNo,
+                     @Param("attemptId") String attemptId,
+                     @Param("activityId") long activityId,
+                     @Param("skuId") long skuId,
+                     @Param("userId") long userId);
+
     SeckillRefundTask findByRefundNo(@Param("refundNo") String refundNo);
 
     List<SeckillRefundTask> findProcessing(@Param("limit") int limit);

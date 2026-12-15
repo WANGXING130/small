@@ -33,6 +33,12 @@ public class SeckillJobHandlers {
         XxlJobHelper.log("order close outbox relayed={}", count);
     }
 
+    @XxlJob("paymentRefundOutboxRelay")
+    public void relayPaymentOutbox() {
+        int count = tasks.relayPaymentOutbox();
+        XxlJobHelper.log("payment outbox relayed={}", count);
+    }
+
     @XxlJob("seckillAttemptCleanup")
     public void cleanupSeckillAttempts() {
         int count = tasks.cleanupSeckillAttempts();

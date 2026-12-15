@@ -1,5 +1,7 @@
 package com.mall.seckill.core.service.refund;
 
+import com.mall.common.error.BizException;
+import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.seckill.api.port.SeckillRefundStatePort;
 import com.mall.seckill.core.entity.SeckillOrder;
@@ -82,13 +84,40 @@ public class SeckillRefundStateService implements SeckillRefundStatePort {
     }
 
     /**
-     * 必须在退款本地事务内调用。任务落库后，事务提交后再改 Redis。
+     * 按 refundNo 幂等登记任务；可在退款本地事务内或 outbox relay 事务外调用。
+     * 任务落库后，事务提交后再尝试改 Redis，失败由 Job 重试。
      */
     public void schedule(String refundNo, String orderNo) {
+        SeckillRefundTask existing = taskRepository.findByRefundNo(refundNo).orElse(null);
+        if (existing != null) {
+            handleExistingTask(existing, orderNo);
+            return;
+        }
         SeckillOrder order = orderRepository.findByOrderNo(orderNo)
                 .orElseThrow(() -> new IllegalStateException("seckill order missing: " + orderNo));
-        taskRepository.insert(refundNo, orderNo, order.attemptId(), order.activityId(),
-                order.skuId(), order.userId());
+        int inserted = taskRepository.insertIgnore(refundNo, orderNo, order.attemptId(),
+                order.activityId(), order.skuId(), order.userId());
+        if (inserted == 0) {
+            SeckillRefundTask raced = taskRepository.findByRefundNo(refundNo)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "refund task missing after duplicate insert: " + refundNo));
+            handleExistingTask(raced, orderNo);
+            return;
+        }
+        enqueueAfterCommit(refundNo);
+    }
+
+    private void handleExistingTask(SeckillRefundTask existing, String orderNo) {
+        if (!existing.orderNo().equals(orderNo)) {
+            throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT,
+                    "refundNo 已绑定其他订单: " + existing.refundNo());
+        }
+        if (existing.status() == 0) {
+            enqueueAfterCommit(existing.refundNo());
+        }
+    }
+
+    private void enqueueAfterCommit(String refundNo) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

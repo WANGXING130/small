@@ -104,6 +104,10 @@ seckill:
     refund-state-batch: 100
     refund-state-max-attempts: 5
     refund-state-backoff-seconds: 30
+    outbox-batch: 100
+    outbox-max-attempts: 10
+    outbox-backoff-seconds: 30
+    outbox-interval-ms: 5000
 
 server:
   port: 18081

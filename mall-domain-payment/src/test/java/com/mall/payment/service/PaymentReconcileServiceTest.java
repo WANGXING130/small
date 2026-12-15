@@ -102,6 +102,18 @@ class PaymentReconcileServiceTest {
     }
 
     @Test
+    void shouldAutoFixPendingPayWhenOrderAlreadyPaid() {
+        when(payOrderRepository.findPendingAfter(0, 200)).thenReturn(List.of(pay(0)));
+        when(orderGateway.find((int) BIZ_TYPE, ORDER_NO)).thenReturn(Optional.of(order(1, future())));
+        when(payOrderRepository.markPaid(PAY_NO)).thenReturn(1);
+
+        assertThat(service.closeStalePending(200)).isZero();
+
+        verify(payOrderRepository).markPaid(PAY_NO);
+        verify(payOrderRepository, never()).markClosed(PAY_NO);
+    }
+
+    @Test
     void shouldCloseStalePendingWhenOrderCancelled() {
         when(payOrderRepository.findPendingAfter(0, 200)).thenReturn(List.of(pay(0)));
         when(orderGateway.find((int) BIZ_TYPE, ORDER_NO)).thenReturn(Optional.of(order(2, future())));

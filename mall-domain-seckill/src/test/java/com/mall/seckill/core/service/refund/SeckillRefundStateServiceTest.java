@@ -1,5 +1,7 @@
 package com.mall.seckill.core.service.refund;
 
+import com.mall.common.error.BizException;
+import com.mall.common.error.ErrorCode;
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.seckill.core.entity.SeckillOrder;
 import com.mall.seckill.core.entity.SeckillRefundTask;
@@ -23,10 +25,12 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -224,32 +228,59 @@ class SeckillRefundStateServiceTest {
     void shouldPersistTaskWhenScheduledOutsideTransaction() {
         when(orderRepository.findByOrderNo(ORDER_NO)).thenReturn(Optional.of(order(OrderStatus.REFUNDED)));
         when(taskRepository.findByRefundNo(REFUND_NO)).thenReturn(Optional.empty());
+        when(taskRepository.insertIgnore(REFUND_NO, ORDER_NO, ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(1);
 
         service.schedule(REFUND_NO, ORDER_NO);
 
-        verify(taskRepository).insert(REFUND_NO, ORDER_NO, ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID);
-        verify(taskRepository).findByRefundNo(REFUND_NO);
+        verify(taskRepository).insertIgnore(REFUND_NO, ORDER_NO, ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID);
+        verify(taskRepository, times(2)).findByRefundNo(REFUND_NO);
     }
 
     @Test
     void shouldApplyTaskAfterTransactionCommit() {
         when(orderRepository.findByOrderNo(ORDER_NO)).thenReturn(Optional.of(order(OrderStatus.REFUNDED)));
         when(taskRepository.findByRefundNo(REFUND_NO)).thenReturn(Optional.empty());
+        when(taskRepository.insertIgnore(REFUND_NO, ORDER_NO, ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID))
+                .thenReturn(1);
 
         TransactionSynchronizationManager.initSynchronization();
         try {
             service.schedule(REFUND_NO, ORDER_NO);
 
-            verify(taskRepository).insert(REFUND_NO, ORDER_NO, ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID);
-            verify(taskRepository, never()).findByRefundNo(REFUND_NO);
+            verify(taskRepository).insertIgnore(REFUND_NO, ORDER_NO, ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID);
+            verify(taskRepository).findByRefundNo(REFUND_NO);
 
             TransactionSynchronizationManager.getSynchronizations()
                     .forEach(TransactionSynchronization::afterCommit);
 
-            verify(taskRepository).findByRefundNo(REFUND_NO);
+            verify(taskRepository, times(2)).findByRefundNo(REFUND_NO);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    @Test
+    void shouldTreatDuplicateRefundNoWithSameOrderAsSuccess() {
+        when(taskRepository.findByRefundNo(REFUND_NO)).thenReturn(Optional.of(task(1, 0)));
+
+        service.schedule(REFUND_NO, ORDER_NO);
+
+        verify(taskRepository, never()).insertIgnore(anyString(), anyString(), anyString(),
+                any(Long.class), any(Long.class), any(Long.class));
+        verifyNoInteractions(orderRepository, luaExecutor, lock);
+    }
+
+    @Test
+    void shouldRejectDuplicateRefundNoBoundToAnotherOrder() {
+        SeckillRefundTask existing = new SeckillRefundTask(1L, REFUND_NO, "S-OTHER",
+                ATTEMPT, ACTIVITY_ID, SKU_ID, USER_ID, 1, 0, null, null, LocalDateTime.now());
+        when(taskRepository.findByRefundNo(REFUND_NO)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.schedule(REFUND_NO, ORDER_NO))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
+        verifyNoInteractions(orderRepository, luaExecutor, lock);
     }
 
     @Test

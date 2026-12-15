@@ -3,29 +3,29 @@ package com.mall.payment.service;
 import com.mall.common.error.BizException;
 import com.mall.common.error.ErrorCode;
 import com.mall.payment.api.dto.CreatePaymentRequest;
+import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.api.dto.PaymentResponse;
 import com.mall.payment.api.dto.RefundResponse;
 import com.mall.payment.entity.PayOrder;
 import com.mall.payment.entity.PayRefund;
-import com.mall.payment.api.dto.PayableOrder;
 import com.mall.payment.repository.PayOrderRepository;
 import com.mall.payment.repository.PayRefundRepository;
 import com.mall.seckill.api.enums.OrderStatus;
-import com.mall.seckill.api.port.SeckillRefundStatePort;
 import com.mall.trade.api.port.RefundStockPort;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
+
 /**
  * 同步 mock 支付/退款：
  * - 支付 = 订单状态 CAS + 支付记录 CAS，无渠道回调；
- * - 退款 = 支付记录 CAS + 订单状态 CAS + 一条退款记录，无 outbox/重试。
+ * - 退款 = 支付记录/退款记录本地事务 + payment_outbox_event，事务后补偿库存回补与秒杀终态任务；
+ * - 秒杀远程订单调用不在本地事务内执行；远程成功但本地提交失败时，重试按订单已支付/已退款收敛。
  */
 @Service
 @RequiredArgsConstructor
@@ -41,24 +41,24 @@ public class PaymentService {
     private final PayNoGenerator payNoGenerator;
     private final RefundNoGenerator refundNoGenerator;
     private final RefundStockPort refundStockPort;
-    private final SeckillRefundStatePort seckillRefundStatePort;
+    private final PaymentOutboxWriter paymentOutboxWriter;
+    private final PaymentOutboxRelayService paymentOutboxRelayService;
     private final TransactionOperations transactionOperations;
 
-
-
     public PaymentResponse create(long userId, CreatePaymentRequest request) {
-        // 支付单号在事务外生成，避免持有支付/订单行锁时等待 Redis INCR
+        // 支付单号与订单查询放在本地事务外，避免持有本地连接/锁等待远程读取
         String payNo = payNoGenerator.next();
-        return transactionOperations.execute(status -> createInTransaction(userId, request, payNo));
-    }
-
-    private PaymentResponse createInTransaction(long userId, CreatePaymentRequest request,
-                                                String payNo) {
         PayableOrder order = orderGateway.find(request.orderNo())
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
         if (order.userId() != userId) {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND);
         }
+        return transactionOperations.execute(status ->
+                createInTransaction(userId, request, payNo, order));
+    }
+
+    private PaymentResponse createInTransaction(long userId, CreatePaymentRequest request,
+                                                String payNo, PayableOrder order) {
         Optional<PayOrder> existing = payOrderRepository.findByBizOrder(
                 order.bizType(), order.orderNo());
         if (existing.isPresent()) {
@@ -104,10 +104,26 @@ public class PaymentService {
     }
 
     /**
-     * 同步 mock 支付：先 CAS 订单 0→1，再 CAS 支付记录 0→1；任一步失败整体回滚。
+     * 支付：本地支付单状态与业务订单状态分属不同库时，不在本地事务内发起远程调用。
+     * 秒杀订单先事务外校验并 CAS 业务订单，再本地短事务标记支付单；失败重试按订单状态收敛。
      */
-    @Transactional
     public PaymentResponse pay(long userId, String payNo) {
+        PayOrder snapshot = payOrderRepository.findByPayNo(payNo)
+                .filter(value -> value.userId() == userId)
+                .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
+        if (snapshot.status() == STATUS_PAID) {
+            return toResponse(snapshot);
+        }
+        if (snapshot.status() != STATUS_PENDING) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "支付单已关闭或已退款");
+        }
+        if (snapshot.bizType() == PaymentOrderGateway.BIZ_SECKILL) {
+            return paySeckill(userId, payNo, snapshot);
+        }
+        return transactionOperations.execute(status -> payLocalInTransaction(userId, payNo));
+    }
+
+    private PaymentResponse payLocalInTransaction(long userId, String payNo) {
         // 与退款统一按 pay row -> order row 的加锁顺序，避免 pay/refund 互相死锁
         PayOrder pay = payOrderRepository.findByPayNoForUpdate(payNo)
                 .filter(value -> value.userId() == userId)
@@ -119,7 +135,7 @@ public class PaymentService {
             throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "支付单已关闭或已退款");
         }
 
-        PayableOrder order = orderGateway.find(pay.orderNo())
+        PayableOrder order = orderGateway.find(pay.bizType(), pay.orderNo())
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
         if (order.status() == OrderStatus.PAID.getCode()) {
             // 订单已由其他路径支付，补写支付记录
@@ -142,14 +158,126 @@ public class PaymentService {
         return toResponse(reload(payNo));
     }
 
+    private PaymentResponse paySeckill(long userId, String payNo, PayOrder snapshot) {
+        PayableOrder order = orderGateway.find(PaymentOrderGateway.BIZ_SECKILL, snapshot.orderNo())
+                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        if (order.status() != OrderStatus.PAID.getCode()) {
+            if (order.status() != OrderStatus.PENDING_PAYMENT.getCode()) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单不可支付");
+            }
+            if (order.expireTime() == null || !order.expireTime().isAfter(LocalDateTime.now())) {
+                throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单已超时");
+            }
+            if (!orderGateway.markPaid(PaymentOrderGateway.BIZ_SECKILL, order.orderNo())) {
+                PayableOrder latest = orderGateway.find(
+                                PaymentOrderGateway.BIZ_SECKILL, order.orderNo())
+                        .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+                if (latest.status() != OrderStatus.PAID.getCode()) {
+                    throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "订单状态已变化");
+                }
+            }
+        }
+        return transactionOperations.execute(status ->
+                markPayPaidInTransaction(userId, payNo));
+    }
+
+    private PaymentResponse markPayPaidInTransaction(long userId, String payNo) {
+        PayOrder pay = payOrderRepository.findByPayNoForUpdate(payNo)
+                .filter(value -> value.userId() == userId)
+                .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
+        if (pay.status() == STATUS_PAID) {
+            return toResponse(pay);
+        }
+        if (pay.status() != STATUS_PENDING) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "支付单已关闭或已退款");
+        }
+        if (payOrderRepository.markPaid(payNo) == 0) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL);
+        }
+        return toResponse(reload(payNo));
+    }
+
     /**
-     * 同步 mock 退款：支付记录 1→4、订单 1→3、写退款记录；重复退款幂等。
+     * 同步 mock 退款。
+     * 普通订单全部在本地事务内完成；秒杀订单先在事务外校验/标记远程订单，
+     * 再本地事务写支付单/退款单/outbox，事务提交后补偿库存回补与秒杀终态任务。
      */
     public RefundResponse refund(long userId, String payNo, String reason) {
         // 退款单号在事务外生成，避免持有支付行锁时等待 Redis INCR
         String refundNo = refundNoGenerator.next();
-        return transactionOperations.execute(status ->
-                refundInTransaction(userId, payNo, reason, refundNo));
+        PayOrder snapshot = payOrderRepository.findByPayNo(payNo)
+                .filter(value -> value.userId() == userId)
+                .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
+        if (snapshot.bizType() != PaymentOrderGateway.BIZ_SECKILL) {
+            return transactionOperations.execute(status ->
+                    refundInTransaction(userId, payNo, reason, refundNo));
+        }
+        return refundSeckill(userId, payNo, reason, refundNo, snapshot);
+    }
+
+    private RefundResponse refundSeckill(long userId, String payNo, String reason,
+                                         String refundNo, PayOrder snapshot) {
+        Optional<PayRefund> existing = payRefundRepository.findByPayNo(payNo);
+        if (existing.isPresent()) {
+            return toRefundResponse(existing.get());
+        }
+        if (snapshot.status() != STATUS_PAID) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "只有已支付的支付单可以退款");
+        }
+
+        PayableOrder order = orderGateway.find(PaymentOrderGateway.BIZ_SECKILL, snapshot.orderNo())
+                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        if (order.status() == OrderStatus.PAID.getCode()) {
+            if (!orderGateway.markRefunded(PaymentOrderGateway.BIZ_SECKILL, order.orderNo())) {
+                PayableOrder latest = orderGateway.find(
+                                PaymentOrderGateway.BIZ_SECKILL, order.orderNo())
+                        .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+                if (latest.status() != OrderStatus.REFUNDED.getCode()) {
+                    throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "业务订单状态已变化，退款失败");
+                }
+            }
+        } else if (order.status() != OrderStatus.REFUNDED.getCode()) {
+            throw new BizException(ErrorCode.ORDER_STATUS_ILLEGAL, "业务订单状态已变化，退款失败");
+        }
+
+        RefundTxResult result = transactionOperations.execute(status ->
+                refundSeckillInTransaction(userId, payNo, reason, refundNo));
+        if (result == null) {
+            throw new BizException(ErrorCode.SYSTEM_BUSY);
+        }
+        if (result.eventId() != null) {
+            paymentOutboxRelayService.processEvent(result.eventId());
+        }
+        return result.response();
+    }
+
+    private RefundTxResult refundSeckillInTransaction(long userId, String payNo, String reason,
+                                                      String refundNo) {
+        PayOrder pay = payOrderRepository.findByPayNoForUpdate(payNo)
+                .filter(value -> value.userId() == userId)
+                .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_NOT_FOUND));
+        Optional<PayRefund> existing = payRefundRepository.findByPayNo(payNo);
+        if (existing.isPresent()) {
+            return new RefundTxResult(toRefundResponse(existing.get()), null);
+        }
+        if (pay.status() != STATUS_PAID) {
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL, "只有已支付的支付单可以退款");
+        }
+        if (payOrderRepository.markRefunded(payNo) == 0) {
+            PayOrder latest = reload(payNo);
+            if (latest.status() == STATUS_REFUNDED) {
+                PayRefund refund = payRefundRepository.findByPayNo(payNo)
+                        .orElseThrow(() -> new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL));
+                return new RefundTxResult(toRefundResponse(refund), null);
+            }
+            throw new BizException(ErrorCode.PAYMENT_STATUS_ILLEGAL);
+        }
+        payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
+                pay.amount(), reason);
+        String eventId = paymentOutboxWriter.appendRefundCompensation(
+                refundNo, payNo, pay.bizType(), pay.orderNo());
+        return new RefundTxResult(new RefundResponse(refundNo, payNo, pay.orderNo(),
+                pay.amount(), "SUCCESS"), eventId);
     }
 
     private RefundResponse refundInTransaction(long userId, String payNo, String reason,
@@ -181,14 +309,6 @@ public class PaymentService {
         }
         // 已支付退款只回补普通库存，不把商品放回秒杀池；失败会连同退款一起回滚
         refundStockPort.restore(pay.bizType(), pay.orderNo());
-
-        if (pay.bizType() == PaymentOrderGateway.BIZ_SECKILL) {
-            // 秒杀退款：只回补普通库存，Redis state 在事务提交后改成 REFUNDED
-            seckillRefundStatePort.schedule(refundNo, pay.orderNo());
-            payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
-                    pay.amount(), reason);
-            return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");
-        }
         payRefundRepository.insert(refundNo, payNo, pay.bizType(), pay.orderNo(), pay.userId(),
                 pay.amount(), reason);
         return new RefundResponse(refundNo, payNo, pay.orderNo(), pay.amount(), "SUCCESS");
@@ -224,5 +344,8 @@ public class PaymentService {
             case 4 -> "REFUNDED";
             default -> "PENDING";
         };
+    }
+
+    private record RefundTxResult(RefundResponse response, String eventId) {
     }
 }

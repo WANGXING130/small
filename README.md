@@ -147,9 +147,9 @@ POST /activities  -> Tx1 建草稿活动(status=0, create_status=0) + 停用 SKU
 node scripts/smoke-test.mjs
 ```
 
-本地验证（2026-12-14，B-06 活动创建人工补偿、草稿/激活/中止状态、trade 划拨预约墓碑、commerce 内部接口与释放幂等、payment/close 远程端口适配后）：**355 个用例（316 个单测 + 39 个 Testcontainers）**；本地无 Docker 时 39 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
+本地验证（2026-12-14，B-06 活动创建人工补偿、草稿/激活/中止状态、trade 划拨预约墓碑、commerce 内部接口与释放幂等、payment/close 远程端口适配、payment 退款 outbox 后）：**370 个用例（330 个单测 + 40 个 Testcontainers）**；本地无 Docker 时 40 个集成测试跳过，CI 全量执行。简化前基线（2026-12-01）已覆盖：冒烟、超卖（10/90）、同用户并发（20 请求 1 单）、取消重抢、普通下单/取消/支付、超时关单、库存划拨与活动回收、跨用户 `clientRequestId` 隔离、幂等重放、过期支付拒绝、库存种子保护、退款只回补普通库存、活动创建幂等、交易对账与 Prometheus/Alertmanager 接入。简化后 smoke 通过；停 consumer 演练：下单保持 PENDING，约 65s 后由恢复 Job claim FAILED 并回补库存，consumer 重启后旧消息不再建单。
 
-另含 39 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀/outbox mapper SQL 与 record 构造映射、活动创建人工状态与划拨中止墓碑、V1–V12 空库迁移；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
+另含 40 个 Testcontainers 集成测试（MySQL：异常映射 + V6/V7/V8 attempt 表、claimOrdered 冲突回滚、activity-based 清理、schema 缺列检测、mapper 级锁等待翻译、支付/交易/秒杀/outbox mapper SQL 与 record 构造映射、活动创建人工状态与划拨中止墓碑、V1–V13 空库迁移；Redis：state TTL 只延长、attempt 归属修复、supersede 释放多余预占、RedisIdWorker 位布局/并发/跨日/溢出）；没有可用 Docker 时自动跳过，CI Linux 会执行。登录用户与关单死信 mapper 通过真实启动/鉴权脚本验证。
 
 CI：`.github/workflows/ci.yml` 在 push `main` / PR 时执行 `mvn -B -ntp -Dapi.version=1.44 clean test`，并在 Testcontainers 被跳过时让 CI 失败。
 
@@ -265,9 +265,9 @@ seckill:
     # /internal/** 内部 API 校验 token（mall-seckill 调用 commerce 划拨接口）；未配置时 fail-closed
     token: ${INTERNAL_API_TOKEN:}
   remote:
-    # 切流阶段：payment/close 改调 mall-seckill /internal/seckill/**；默认关闭保留本地实现
-    # 开启前需完成 payment/refund 远程调用事务边界改造（事务后调用 + outbox/补偿）
-    enabled: ${SECKILL_REMOTE_ENABLED:false}
+    # 切流阶段：payment/close 改调 mall-seckill /internal/seckill/**；默认开启，回滚/仅单体本地运行设 false
+    # 支付/退款远程调用已移到本地事务外，并通过 payment_outbox_event 补偿库存回补与秒杀终态任务
+    enabled: ${SECKILL_REMOTE_ENABLED:true}
     base-url: ${SECKILL_SERVICE_URL:http://localhost:8082}
     connect-timeout-ms: ${SECKILL_CLIENT_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${SECKILL_CLIENT_READ_TIMEOUT_MS:5000}

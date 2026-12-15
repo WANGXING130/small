@@ -16,7 +16,7 @@ import java.sql.ResultSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 在空库执行全部 Flyway 迁移，防止 V1–V12 的 SQL 漂移（无 Docker 时跳过）。
+ * 在空库执行全部 Flyway 迁移，防止 V1–V13 的 SQL 漂移（无 Docker 时跳过）。
  */
 @Testcontainers(disabledWithoutDocker = true)
 class FlywayMigrationIntegrationTest {
@@ -36,10 +36,11 @@ class FlywayMigrationIntegrationTest {
 
         flyway.migrate();
 
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
         try (Connection connection = DriverManager.getConnection(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
             assertThat(tableExists(connection, "outbox_event")).isTrue();
+            assertThat(tableExists(connection, "payment_outbox_event")).isTrue();
             assertThat(columnExists(connection, "seckill_activity", "allocated")).isTrue();
             assertThat(columnExists(connection, "stock_allocation", "recycled")).isTrue();
             assertThat(indexExists(connection, "stock_allocation",

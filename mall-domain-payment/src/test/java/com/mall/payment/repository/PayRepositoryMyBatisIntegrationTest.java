@@ -2,8 +2,10 @@ package com.mall.payment.repository;
 
 import com.mall.payment.entity.PayOrder;
 import com.mall.payment.entity.PayRefund;
+import com.mall.payment.entity.PaymentOutboxEvent;
 import com.mall.payment.repository.mapper.PayOrderMapper;
 import com.mall.payment.repository.mapper.PayRefundMapper;
+import com.mall.payment.repository.mapper.PaymentOutboxEventMapper;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
@@ -20,6 +22,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
@@ -76,6 +79,21 @@ class PayRepositoryMyBatisIntegrationTest {
                       UNIQUE KEY uk_pay_no (pay_no)
                     ) ENGINE=InnoDB
                     """);
+            statement.execute("""
+                    CREATE TABLE payment_outbox_event (
+                      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                      event_id VARCHAR(64) NOT NULL,
+                      event_type VARCHAR(64) NOT NULL,
+                      payload TEXT NOT NULL,
+                      status TINYINT NOT NULL DEFAULT 0,
+                      retry_count INT NOT NULL DEFAULT 0,
+                      next_retry_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                      last_error VARCHAR(255),
+                      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                      sent_at DATETIME(3),
+                      UNIQUE KEY uk_event_id (event_id)
+                    ) ENGINE=InnoDB
+                    """);
         }
 
         DataSource dataSource = new UnpooledDataSource("com.mysql.cj.jdbc.Driver",
@@ -86,6 +104,7 @@ class PayRepositoryMyBatisIntegrationTest {
         configuration.setArgNameBasedConstructorAutoMapping(true);
         configuration.addMapper(PayOrderMapper.class);
         configuration.addMapper(PayRefundMapper.class);
+        configuration.addMapper(PaymentOutboxEventMapper.class);
         factory = new SqlSessionFactoryBuilder().build(configuration);
     }
 
@@ -96,6 +115,7 @@ class PayRepositoryMyBatisIntegrationTest {
              Statement statement = connection.createStatement()) {
             statement.executeUpdate("DELETE FROM pay_order");
             statement.executeUpdate("DELETE FROM pay_refund");
+            statement.executeUpdate("DELETE FROM payment_outbox_event");
         }
     }
 
@@ -140,6 +160,36 @@ class PayRepositoryMyBatisIntegrationTest {
             assertThat(refund.amount()).isEqualByComparingTo("20.00");
             assertThat(refund.status()).isEqualTo(1);
             assertThat(refund.createdAt()).isNotNull();
+        }
+    }
+
+    @Test
+    void shouldMapPaymentOutboxRetryAndSent() {
+        try (SqlSession session = factory.openSession(true)) {
+            PaymentOutboxEventMapper mapper = session.getMapper(PaymentOutboxEventMapper.class);
+            mapper.insert("e-1", "REFUND_COMPENSATION",
+                    "{\"refundNo\":\"R-1\",\"payNo\":\"P-1\",\"bizType\":2,\"orderNo\":\"S-1\"}");
+
+            PaymentOutboxEvent event = mapper.findByEventId("e-1");
+            assertThat(event.status()).isZero();
+            assertThat(event.retryCount()).isZero();
+            assertThat(event.eventType()).isEqualTo("REFUND_COMPENSATION");
+            assertThat(event.payload()).contains("R-1");
+            assertThat(mapper.findPending(LocalDateTime.now().plusSeconds(1), 10))
+                    .extracting(PaymentOutboxEvent::eventId)
+                    .contains("e-1");
+
+            assertThat(mapper.markRetry(event.id(), LocalDateTime.now().plusSeconds(30),
+                    "retry-error", 2)).isEqualTo(1);
+            PaymentOutboxEvent retried = mapper.findByEventId("e-1");
+            assertThat(retried.retryCount()).isEqualTo(1);
+            assertThat(retried.lastError()).isEqualTo("retry-error");
+
+            assertThat(mapper.markSent(event.id())).isEqualTo(1);
+            PaymentOutboxEvent sent = mapper.findByEventId("e-1");
+            assertThat(sent.status()).isEqualTo(1);
+            assertThat(sent.sentAt()).isNotNull();
+            assertThat(mapper.markSent(event.id())).isZero();
         }
     }
 

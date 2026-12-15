@@ -61,6 +61,18 @@ public class SeckillJobScheduler {
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.payment.outbox-interval-ms:5000}")
+    public void relayPaymentOutbox() {
+        try {
+            int count = tasks.relayPaymentOutbox();
+            if (count > 0) {
+                log.info("payment outbox relay finished, sent={}", count);
+            }
+        } catch (Exception e) {
+            log.error("payment outbox relay job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.payment.reconcile-interval-ms:60000}")
     public void reconcilePayments() {
         try {

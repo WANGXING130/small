@@ -44,6 +44,15 @@ public class PaymentReconcileService {
         for (PayOrder pay : batch) {
             try {
                 Optional<PayableOrder> order = orderGateway.find(pay.bizType(), pay.orderNo());
+                if (order.isPresent() && order.get().status() == 1) {
+                    // 远程/本地订单已支付但支付单仍待支付：补偿本地支付单，不能误关单
+                    if (payOrderRepository.markPaid(pay.payNo()) > 0) {
+                        log.warn("payment reconcile auto fixed pending pay: payNo={}, orderNo={}, bizType={}",
+                                pay.payNo(), pay.orderNo(), pay.bizType());
+                    }
+                    lastProcessed = pay.id();
+                    continue;
+                }
                 boolean stale = order.isEmpty()
                         || order.get().status() != 0
                         || isExpired(order.get(), now);

@@ -11,6 +11,14 @@
         ]]>
     </insert>
 
+    <insert id="insertIgnore">
+        <![CDATA[
+        INSERT IGNORE INTO seckill_refund_task(refund_no, order_no, attempt_id, activity_id,
+                                               sku_id, user_id, status)
+        VALUES (#{refundNo}, #{orderNo}, #{attemptId}, #{activityId}, #{skuId}, #{userId}, 0)
+        ]]>
+    </insert>
+
     <select id="findByRefundNo" resultType="com.mall.seckill.core.entity.SeckillRefundTask">
         <![CDATA[
         SELECT * FROM seckill_refund_task WHERE refund_no = #{refundNo}

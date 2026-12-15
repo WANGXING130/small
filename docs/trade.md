@@ -156,7 +156,8 @@ Tx2（seckill 本地事务）：CAS 激活 status=1/create_status=1/allocated=1 
 - 墓碑保证 abort 后同一 activityId 的迟到 `reserve` 被拒绝，不会形成孤儿库存。
 - 只读查询：`GET /activities?createStatus=ATTENTION`（默认，MANUAL_REVIEW + ABORTING；兼容 `FAILED_MANUAL`/`MANUAL_REVIEW`/`ABORTING`/数字）、`GET /activity-requests/{requestId}`。
 - 服务间内部接口（`commerce-internal-api.yaml`）：`/internal/commerce/seckill/allocations` 系列由 trade 提供，供 `mall-seckill` 调用；必须携带 `X-Internal-Token`（`seckill.internal.token` / `INTERNAL_API_TOKEN`），未配置时 fail-closed；gateway 不路由 `/internal/**`。
-- 切流远程适配：`seckill.remote.enabled=true` 时，单体 payment/close 通过 `SeckillInternalClient` 调用 `mall-seckill` 的 `/internal/seckill/**`（`PayableOrderPort`/`SeckillOrderClosePort`/`SeckillOrderQueryPort`/`SeckillRefundStatePort` 切换为 HTTP 实现，带 `X-Internal-Token`、connect/read 超时与错误码映射）；默认关闭保留本地实现。开启前仍需完成 payment/refund 远程调用事务边界改造（事务后调用 + outbox/补偿）。
+- 切流远程适配：`seckill.remote.enabled=true`（默认开启，回滚/仅单体本地运行设 `false`）时，单体 payment/close 通过 `SeckillInternalClient` 调用 `mall-seckill` 的 `/internal/seckill/**`（`PayableOrderPort`/`SeckillOrderClosePort`/`SeckillOrderQueryPort`/`SeckillRefundStatePort` 切换为 HTTP 实现，带 `X-Internal-Token`、connect/read 超时与错误码映射）。
+- 支付/退款事务边界：秒杀支付先在本地事务外校验并 CAS 远程订单，再短事务落支付单；秒杀退款先在事务外校验/标记远程订单，再本地事务写支付单、退款单与 `payment_outbox_event`，事务提交后由 outbox relay 回补普通库存并登记秒杀退款终态任务（失败退避重试，超限死信；库存流水唯一键与退款任务幂等保证重放安全）。
 - Job 扫描 `create_status=0` 超过 `seckill.create.stuck-seconds` 的活动，标记 `create_status=2, failed_step=STUCK` 并告警；不自动修复。
 - 只读对账 Job 报告：`ACTIVE` 活动无有效划拨、`ABORTED/ABORTING` 活动仍有未回收划拨；只输出指标/告警，不自动修复。
 
