@@ -6,4 +6,9 @@ package com.mall.trade.api.port;
 public interface RefundStockPort {
 
     void restore(int bizType, String orderNo);
+
+    /**
+     * 秒杀订单退款回补：调用方已在事务外解析出秒杀订单行，trade 仅在本地事务内回补普通库存。
+     */
+    void restoreSeckillLine(String orderNo, long skuId, int quantity);
 }

@@ -10,6 +10,7 @@ import com.mall.seckill.core.config.SeckillCoreConfiguration;
 import com.mall.seckill.core.config.SeckillLocalOrderConfiguration;
 import com.mall.seckill.core.config.SeckillMqConfiguration;
 import com.mall.seckill.core.config.SeckillRefundConfiguration;
+import com.mall.seckill.remote.SeckillRemoteClientConfiguration;
 import com.mall.trade.TradeModuleConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -32,6 +33,7 @@ import org.springframework.context.annotation.Import;
         SeckillApiConfiguration.class,
         SeckillLocalOrderConfiguration.class,
         SeckillRefundConfiguration.class,
+        SeckillRemoteClientConfiguration.class,
         SeckillAdminConfiguration.class
 })
 public class SeckillServiceApplication {

@@ -30,6 +30,11 @@ public class PaymentOrderGateway {
     }
 
     public Optional<PayableOrder> find(String orderNo) {
+        int knownBizType = inferBizType(orderNo);
+        if (knownBizType > 0) {
+            PayableOrderPort port = portByBizType.get(knownBizType);
+            return port == null ? Optional.empty() : port.find(orderNo);
+        }
         for (PayableOrderPort port : ports) {
             Optional<PayableOrder> order = port.find(orderNo);
             if (order.isPresent()) {
@@ -37,6 +42,19 @@ public class PaymentOrderGateway {
             }
         }
         return Optional.empty();
+    }
+
+    private static int inferBizType(String orderNo) {
+        if (orderNo == null || orderNo.isEmpty()) {
+            return 0;
+        }
+        if (orderNo.startsWith("N")) {
+            return BIZ_NORMAL;
+        }
+        if (orderNo.startsWith("S")) {
+            return BIZ_SECKILL;
+        }
+        return 0;
     }
 
     public Optional<PayableOrder> find(int bizType, String orderNo) {

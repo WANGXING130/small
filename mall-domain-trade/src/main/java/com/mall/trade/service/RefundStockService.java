@@ -51,6 +51,12 @@ public class RefundStockService implements RefundStockPort {
         restoreNormal(orderNo);
     }
 
+    @Override
+    @Transactional
+    public void restoreSeckillLine(String orderNo, long skuId, int quantity) {
+        restoreSku(skuId, quantity, orderNo);
+    }
+
     private void restoreNormal(String orderNo) {
         List<NormalOrderItem> items = normalOrderRepository.findItems(orderNo);
         if (items.isEmpty()) {

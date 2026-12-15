@@ -6,6 +6,9 @@ seckill:
     actuator-public: true
   internal:
     token: dev-internal-api-token-32-bytes!!
+  remote:
+    # local profile 仅启动单体时使用本地秒杀实现；联调独立 mall-seckill 时显式设 true
+    enabled: false
 
 management:
   endpoint:

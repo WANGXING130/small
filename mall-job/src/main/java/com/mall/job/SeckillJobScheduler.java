@@ -1,5 +1,6 @@
 package com.mall.job;
 
+import com.mall.infra.properties.JobProperties;
 import com.mall.payment.entity.PaymentReconcileResult;
 import com.mall.seckill.core.entity.TradeReconcileResult;
 import org.slf4j.Logger;
@@ -22,11 +23,13 @@ public class SeckillJobScheduler {
     private static final Logger log = LoggerFactory.getLogger(SeckillJobScheduler.class);
 
     private final JobTasks tasks;
-
-
+    private final JobProperties jobProperties;
 
     @Scheduled(fixedDelayString = "${seckill.pending.scan-interval-ms:30000}")
     public void recoverPendingReservations() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.recoverPending();
             if (count > 0) {
@@ -39,6 +42,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.close.outbox-interval-ms:5000}")
     public void relayCloseOutbox() {
+        if (!jobProperties.isNormalOrderEnabled()) {
+            return;
+        }
         try {
             int count = tasks.relayCloseOutbox();
             if (count > 0) {
@@ -51,6 +57,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.attempt.clean-interval-ms:3600000}")
     public void cleanupSeckillAttempts() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.cleanupSeckillAttempts();
             if (count > 0) {
@@ -61,8 +70,26 @@ public class SeckillJobScheduler {
         }
     }
 
+    @Scheduled(fixedDelayString = "${seckill.payment.outbox-interval-ms:5000}")
+    public void relayPaymentOutbox() {
+        if (!jobProperties.isPaymentEnabled()) {
+            return;
+        }
+        try {
+            int count = tasks.relayPaymentOutbox();
+            if (count > 0) {
+                log.info("payment outbox relay finished, sent={}", count);
+            }
+        } catch (Exception e) {
+            log.error("payment outbox relay job failed", e);
+        }
+    }
+
     @Scheduled(fixedDelayString = "${seckill.payment.reconcile-interval-ms:60000}")
     public void reconcilePayments() {
+        if (!jobProperties.isPaymentEnabled()) {
+            return;
+        }
         try {
             PaymentReconcileResult result = tasks.reconcilePayments();
             if (result.anomalies() > 0) {
@@ -76,6 +103,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.payment.refund-state-interval-ms:30000}")
     public void processSeckillRefundStates() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.processSeckillRefundStates();
             if (count > 0) {
@@ -88,6 +118,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.payment.refund-state-retry-interval-ms:300000}")
     public void retryDeadSeckillRefundStates() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.retryDeadSeckillRefundStates();
             if (count > 0) {
@@ -100,6 +133,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.job.trade-reconcile-interval-ms:60000}")
     public void reconcileTradeState() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             TradeReconcileResult result = tasks.reconcileTrade();
             if (result.anomalies() > 0) {
@@ -113,6 +149,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.job.close-interval-ms:30000}")
     public void closeExpiredSeckillOrders() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.closeSeckillOrders();
             if (count > 0) {
@@ -125,6 +164,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.job.normal-close-interval-ms:30000}")
     public void closeExpiredNormalOrders() {
+        if (!jobProperties.isNormalOrderEnabled()) {
+            return;
+        }
         try {
             int count = tasks.closeNormalOrders();
             if (count > 0) {
@@ -137,6 +179,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.create.scan-interval-ms:60000}")
     public void markStuckActivityCreations() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.markStuckActivityCreations();
             if (count > 0) {
@@ -149,6 +194,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.create.reconcile-interval-ms:300000}")
     public void reconcileActivityCreations() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             var result = tasks.reconcileActivityCreations();
             if (result.anomalies() > 0) {
@@ -162,6 +210,9 @@ public class SeckillJobScheduler {
 
     @Scheduled(fixedDelayString = "${seckill.job.recycle-interval-ms:60000}")
     public void recycleEndedActivities() {
+        if (!jobProperties.isSeckillEnabled()) {
+            return;
+        }
         try {
             int count = tasks.recycleActivities();
             if (count > 0) {

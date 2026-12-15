@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 支付对账：通过 {@link PaymentOrderGateway} 查询业务订单状态，不再直接 JOIN 订单表。
- * 只做安全自动修复（订单仍是待支付），其余仅告警。
+ * 安全自动修复：订单待支付时补标记已支付；秒杀订单远端已退款时补写本地退款与 outbox；其余仅告警。
  */
 @Service
 @RequiredArgsConstructor
@@ -26,6 +26,7 @@ public class PaymentReconcileService {
 
     private final PayOrderRepository payOrderRepository;
     private final PaymentOrderGateway orderGateway;
+    private final PaymentService paymentService;
     private final AtomicLong pendingCursor = new AtomicLong();
     private final AtomicLong paidCursor = new AtomicLong();
 
@@ -44,6 +45,15 @@ public class PaymentReconcileService {
         for (PayOrder pay : batch) {
             try {
                 Optional<PayableOrder> order = orderGateway.find(pay.bizType(), pay.orderNo());
+                if (order.isPresent() && order.get().status() == 1) {
+                    // 远程/本地订单已支付但支付单仍待支付：补偿本地支付单，不能误关单
+                    if (payOrderRepository.markPaid(pay.payNo()) > 0) {
+                        log.warn("payment reconcile auto fixed pending pay: payNo={}, orderNo={}, bizType={}",
+                                pay.payNo(), pay.orderNo(), pay.bizType());
+                    }
+                    lastProcessed = pay.id();
+                    continue;
+                }
                 boolean stale = order.isEmpty()
                         || order.get().status() != 0
                         || isExpired(order.get(), now);
@@ -94,6 +104,12 @@ public class PaymentReconcileService {
                     fixed++;
                     log.warn("payment reconcile auto fixed: payNo={}, orderNo={}, bizType={}",
                             pay.payNo(), pay.orderNo(), pay.bizType());
+                } else if (found.isPresent() && found.get().status() == 3
+                        && pay.bizType() == PaymentOrderGateway.BIZ_SECKILL
+                        && paymentService.recoverSeckillRefund(pay)) {
+                    fixed++;
+                    log.warn("payment reconcile auto recovered seckill refund: payNo={}, orderNo={}",
+                            pay.payNo(), pay.orderNo());
                 } else {
                     needsRefund++;
                     log.warn("payment reconcile needs manual handling: payNo={}, bizType={}, orderNo={}, "

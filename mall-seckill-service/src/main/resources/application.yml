@@ -62,8 +62,8 @@ seckill:
     # /internal/** 内部 API 校验 token；未配置时 fail-closed
     token: ${INTERNAL_API_TOKEN:}
   remote:
-    # 切流阶段：payment/close 通过 HTTP 调用 mall-seckill 内部 API；默认关闭保持单体本地实现
-    # 开启前需完成支付/退款远程调用的事务边界改造（事务后调用 + outbox/补偿）
+    # 切流阶段：仅当网关已切流、单体秒杀写入口停用且数据已迁移时显式设置 SECKILL_REMOTE_ENABLED=true
+    # 支付/退款远程调用已移到本地事务外，并通过 payment_outbox_event 补偿库存回补与秒杀终态任务
     enabled: ${SECKILL_REMOTE_ENABLED:false}
     base-url: ${SECKILL_SERVICE_URL:http://localhost:8082}
     connect-timeout-ms: ${SECKILL_CLIENT_CONNECT_TIMEOUT_MS:2000}
@@ -103,6 +103,10 @@ seckill:
     refund-state-batch: 100
     refund-state-max-attempts: 5
     refund-state-backoff-seconds: 30
+    outbox-batch: 100
+    outbox-max-attempts: 10
+    outbox-backoff-seconds: 30
+    outbox-interval-ms: 5000
 
 management:
   endpoints:

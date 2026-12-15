@@ -32,6 +32,7 @@
         <module>mall-seckill-admin</module>
         <module>mall-domain-close</module>
         <module>mall-domain-payment</module>
+        <module>mall-seckill-remote</module>
         <module>mall-seckill-service</module>
         <module>mall-seckill-consumer</module>
         <module>mall-job</module>
@@ -122,6 +123,11 @@
             <dependency>
                 <groupId>com.mall</groupId>
                 <artifactId>mall-seckill-admin</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mall</groupId>
+                <artifactId>mall-seckill-remote</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -35,6 +35,11 @@ public class SeckillRefundTaskRepository {
         mapper.insert(refundNo, orderNo, attemptId, activityId, skuId, userId);
     }
 
+    public int insertIgnore(String refundNo, String orderNo, String attemptId, long activityId,
+                            long skuId, long userId) {
+        return mapper.insertIgnore(refundNo, orderNo, attemptId, activityId, skuId, userId);
+    }
+
     public Optional<SeckillRefundTask> findByRefundNo(String refundNo) {
         return Optional.ofNullable(mapper.findByRefundNo(refundNo));
     }

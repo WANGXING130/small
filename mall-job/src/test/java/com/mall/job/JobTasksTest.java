@@ -5,6 +5,7 @@ import com.mall.infra.properties.CloseProperties;
 import com.mall.infra.properties.JobProperties;
 import com.mall.infra.properties.PaymentProperties;
 import com.mall.payment.entity.PaymentReconcileResult;
+import com.mall.payment.service.PaymentOutboxRelayService;
 import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.entity.TradeReconcileResult;
 import com.mall.seckill.core.properties.SeckillProperties;
@@ -41,6 +42,8 @@ class JobTasksTest {
     @Mock
     private PaymentReconcileService paymentReconcileService;
     @Mock
+    private PaymentOutboxRelayService paymentOutboxRelayService;
+    @Mock
     private SeckillRefundStateService seckillRefundStateService;
     @Mock
     private SeckillAttemptCleanupService attemptCleanupService;
@@ -61,7 +64,8 @@ class JobTasksTest {
     @BeforeEach
     void setUp() {
         tasks = new JobTasks(cancelService, normalOrderTimeoutService, stockRecycleService,
-                pendingRecoveryService, paymentReconcileService, seckillRefundStateService,
+                pendingRecoveryService, paymentReconcileService, paymentOutboxRelayService,
+                seckillRefundStateService,
                 attemptCleanupService, tradeReconcileService, closeOutboxRelayService,
                 activityCreateMonitorService, seckillProperties, paymentProperties,
                 jobProperties, closeProperties, registry);
@@ -143,6 +147,18 @@ class JobTasksTest {
         assertThat(count).isEqualTo(2);
         assertThat(registry.find("seckill_job_events_total")
                 .tag("event", "close_outbox_relayed").counter().count())
+                .isEqualTo(2.0);
+    }
+
+    @Test
+    void shouldRelayPaymentOutbox() {
+        when(paymentOutboxRelayService.relay(paymentProperties.getOutboxBatch())).thenReturn(2);
+
+        int count = tasks.relayPaymentOutbox();
+
+        assertThat(count).isEqualTo(2);
+        assertThat(registry.find("seckill_job_events_total")
+                .tag("event", "payment_outbox_relayed").counter().count())
                 .isEqualTo(2.0);
     }
 

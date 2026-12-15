@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mall.payment.repository.mapper.PaymentOutboxEventMapper">
+
+    <insert id="insert">
+        <![CDATA[
+        INSERT INTO payment_outbox_event(event_id, event_type, payload, status, next_retry_at)
+        VALUES (#{eventId}, #{eventType}, #{payload}, 0, NOW(3))
+        ]]>
+    </insert>
+
+    <select id="findByEventId" resultType="com.mall.payment.entity.PaymentOutboxEvent">
+        <![CDATA[
+        SELECT * FROM payment_outbox_event WHERE event_id = #{eventId}
+        ]]>
+    </select>
+
+    <select id="findPending" resultType="com.mall.payment.entity.PaymentOutboxEvent">
+        <![CDATA[
+        SELECT * FROM payment_outbox_event
+        WHERE status = 0 AND next_retry_at <= #{now}
+          AND (claimed_at IS NULL OR claimed_at < #{staleBefore})
+        ORDER BY id LIMIT #{limit}
+        ]]>
+    </select>
+
+    <update id="claim">
+        <![CDATA[
+        UPDATE payment_outbox_event
+        SET claimed_by = #{workerId}, claimed_at = #{now}
+        WHERE id = #{id} AND status = 0 AND next_retry_at <= #{now}
+          AND (claimed_at IS NULL OR claimed_at < #{staleBefore})
+        ]]>
+    </update>
+
+    <select id="countByStatus" resultType="int">
+        <![CDATA[
+        SELECT COUNT(*) FROM payment_outbox_event WHERE status = #{status}
+        ]]>
+    </select>
+
+    <update id="markSent">
+        <![CDATA[
+        UPDATE payment_outbox_event
+        SET status = 1, sent_at = NOW(3), last_error = NULL,
+            claimed_by = NULL, claimed_at = NULL
+        WHERE id = #{id} AND status = 0
+        ]]>
+    </update>
+
+    <update id="markRetry">
+        <![CDATA[
+        UPDATE payment_outbox_event
+        SET status = IF(retry_count + 1 >= #{maxAttempts}, 2, 0),
+            retry_count = retry_count + 1,
+            next_retry_at = #{nextRetryAt},
+            last_error = #{error},
+            claimed_by = NULL, claimed_at = NULL
+        WHERE id = #{id} AND status = 0
+        ]]>
+    </update>
+</mapper>

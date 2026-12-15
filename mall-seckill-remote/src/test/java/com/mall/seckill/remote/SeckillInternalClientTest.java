@@ -1,4 +1,4 @@
-package com.mall.seckill.service.client;
+package com.mall.seckill.remote;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -76,10 +76,34 @@ class SeckillInternalClientTest {
     void shouldReturnEmptyWhenOrderNotFound() {
         server.expect(requestTo("http://seckill.test/internal/seckill/orders/missing"))
                 .andExpect(method(HttpMethod.GET))
-                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":4001,\"message\":\"订单不存在\"}"));
 
         assertThat(client.findOrder("missing")).isEmpty();
         server.verify();
+    }
+
+    @Test
+    void shouldNotTreatArbitraryHttp404AsOrderNotFound() {
+        server.expect(requestTo("http://seckill.test/internal/seckill/orders/wrong-path"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> client.findOrder("wrong-path"))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_ERROR));
+        server.verify();
+    }
+
+    @Test
+    void shouldFailFastWhenInternalTokenBlank() {
+        SeckillRemoteProperties properties = new SeckillRemoteProperties();
+
+        assertThatThrownBy(() -> new SeckillInternalClient(
+                new ObjectMapper(), properties, " "))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("seckill.internal.token");
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.mall.infra.properties.CloseProperties;
 import com.mall.infra.properties.JobProperties;
 import com.mall.infra.properties.PaymentProperties;
 import com.mall.payment.entity.PaymentReconcileResult;
+import com.mall.payment.service.PaymentOutboxRelayService;
 import com.mall.payment.service.PaymentReconcileService;
 import com.mall.seckill.core.entity.TradeReconcileResult;
 import com.mall.seckill.core.properties.SeckillProperties;
@@ -36,6 +37,7 @@ public class JobTasks {
     private final SeckillStockRecycleService stockRecycleService;
     private final SeckillPendingRecoveryService pendingRecoveryService;
     private final PaymentReconcileService paymentReconcileService;
+    private final PaymentOutboxRelayService paymentOutboxRelayService;
     private final SeckillRefundStateService seckillRefundStateService;
     private final SeckillAttemptCleanupService attemptCleanupService;
     private final TradeReconcileService tradeReconcileService;
@@ -119,6 +121,14 @@ public class JobTasks {
         return run("close-outbox-relay", () -> {
             int count = closeOutboxRelayService.relay(closeProperties.getOutboxBatch());
             count("close_outbox_relayed", count);
+            return count;
+        });
+    }
+
+    public int relayPaymentOutbox() {
+        return run("payment-outbox-relay", () -> {
+            int count = paymentOutboxRelayService.relay(paymentProperties.getOutboxBatch());
+            count("payment_outbox_relayed", count);
             return count;
         });
     }

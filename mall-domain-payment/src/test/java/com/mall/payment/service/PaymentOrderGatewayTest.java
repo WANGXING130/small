@@ -47,20 +47,31 @@ class PaymentOrderGatewayTest {
     }
 
     @Test
-    void shouldFallbackToSeckillOrder() {
+    void shouldRouteSeckillOrderByPrefixWithoutCallingNormalPort() {
+        String orderNo = "S-1";
         PayableOrder order = payable(PayableOrderPort.BIZ_SECKILL);
-        when(normalPort.find(ORDER_NO)).thenReturn(Optional.empty());
-        when(seckillPort.find(ORDER_NO)).thenReturn(Optional.of(order));
+        when(seckillPort.find(orderNo)).thenReturn(Optional.of(order));
 
-        assertThat(gateway.find(ORDER_NO)).contains(order);
+        assertThat(gateway.find(orderNo)).contains(order);
+        verify(normalPort, never()).find(orderNo);
     }
 
     @Test
-    void shouldReturnEmptyWhenNoPortFindsOrder() {
-        when(normalPort.find(ORDER_NO)).thenReturn(Optional.empty());
-        when(seckillPort.find(ORDER_NO)).thenReturn(Optional.empty());
+    void shouldRouteByPrefixEvenWhenPortOrderReversed() {
+        PaymentOrderGateway reversed = new PaymentOrderGateway(List.of(seckillPort, normalPort));
+        PayableOrder normalOrder = payable(PayableOrderPort.BIZ_NORMAL);
+        when(normalPort.find("N-2")).thenReturn(Optional.of(normalOrder));
 
-        assertThat(gateway.find(ORDER_NO)).isEmpty();
+        assertThat(reversed.find("N-2")).contains(normalOrder);
+        verify(seckillPort, never()).find("N-2");
+    }
+
+    @Test
+    void shouldReturnEmptyWhenNoPortFindsUnknownPrefixOrder() {
+        when(normalPort.find("X-1")).thenReturn(Optional.empty());
+        when(seckillPort.find("X-1")).thenReturn(Optional.empty());
+
+        assertThat(gateway.find("X-1")).isEmpty();
     }
 
     @Test
