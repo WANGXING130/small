@@ -4,6 +4,8 @@ seckill:
   auth:
     jwt-secret: dev-secret-change-me-please-32-bytes!!
     actuator-public: true
+  internal:
+    token: dev-internal-api-token-32-bytes!!
 
 management:
   endpoint:
