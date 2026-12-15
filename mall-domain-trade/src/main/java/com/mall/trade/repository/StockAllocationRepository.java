@@ -1,11 +1,13 @@
 package com.mall.trade.repository;
 
 import com.mall.trade.entity.StockAllocation;
+import com.mall.trade.entity.StockAllocationByBizNo;
 import com.mall.trade.repository.mapper.StockAllocationMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 库存划拨记录仓储：保持仓储 API 不变，内部委托 MyBatis mapper。
@@ -21,6 +23,18 @@ public class StockAllocationRepository {
      */
     public void insert(long activityId, long skuId, String bizNo, int direction, int quantity) {
         mapper.insert(activityId, skuId, bizNo, direction, quantity);
+    }
+
+    /**
+     * 按 biz_no 幂等占位；返回 0 表示已存在（不抛重复键异常）。
+     */
+    public int insertIfAbsent(long activityId, long skuId, String bizNo,
+                              int direction, int quantity) {
+        return mapper.insertIfAbsent(activityId, skuId, bizNo, direction, quantity);
+    }
+
+    public Optional<StockAllocationByBizNo> findByBizNo(String bizNo) {
+        return Optional.ofNullable(mapper.findByBizNo(bizNo));
     }
 
     /**

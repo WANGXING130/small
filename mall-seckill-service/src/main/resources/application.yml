@@ -58,6 +58,9 @@ seckill:
     gateway-token: ${GATEWAY_INTERNAL_TOKEN:}
     # local=true 时 Actuator 匿名开放；非 local 默认仅 ADMIN 可访问
     actuator-public: false
+  internal:
+    # /internal/** 内部 API 校验 token；未配置时 fail-closed
+    token: ${INTERNAL_API_TOKEN:}
   state:
     retention-hours: 72
   lock:

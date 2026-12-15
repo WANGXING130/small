@@ -31,6 +31,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JwtAuthenticationFilter jwtAuthenticationFilter,
+                                                   InternalTokenFilter internalTokenFilter,
                                                    ObjectMapper objectMapper,
                                                    @Value("${seckill.auth.actuator-public:false}")
                                                    boolean actuatorPublic) throws Exception {
@@ -50,6 +51,7 @@ public class SecurityConfig {
                     } else {
                         auth.requestMatchers("/actuator/**").hasRole("ADMIN");
                     }
+                    auth.requestMatchers("/internal/**").hasRole("INTERNAL");
                     auth.requestMatchers("/api/v1/admin/**").hasRole("ADMIN");
                     auth.requestMatchers("/api/**").authenticated();
                     auth.anyRequest().permitAll();
@@ -61,7 +63,8 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, exception) ->
                                 write(response, objectMapper, HttpServletResponse.SC_FORBIDDEN,
                                         Result.fail(ErrorCode.TOKEN_INVALID, "无权限访问"))))
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(internalTokenFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 

@@ -9,6 +9,7 @@ import com.mall.trade.api.port.InventoryAllocationPort;
 import com.mall.trade.entity.InvStock;
 import com.mall.trade.entity.SeckillAllocationReservation;
 import com.mall.trade.entity.StockAllocation;
+import com.mall.trade.entity.StockAllocationByBizNo;
 import com.mall.trade.repository.InvStockFlowRepository;
 import com.mall.trade.repository.InvStockRepository;
 import com.mall.trade.repository.SeckillAllocationReservationRepository;
@@ -159,6 +160,24 @@ public class InventoryAllocationService implements InventoryAllocationPort {
     @Transactional
     public void releaseFromSeckill(long activityId, long skuId, int remaining,
                                    String bizNo, String invRemark) {
+        // 先按 biz_no 幂等占位，再回补库存/写流水；重复调用不会再次 restore。
+        int inserted = allocationRepository.insertIfAbsent(
+                activityId, skuId, bizNo, 2, remaining);
+        if (inserted == 0) {
+            StockAllocationByBizNo existing = allocationRepository.findByBizNo(bizNo)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "stock allocation missing after duplicate bizNo: " + bizNo));
+            if (existing.activityId() == activityId
+                    && existing.skuId() == skuId
+                    && existing.direction() == 2
+                    && existing.status() == ALLOCATION_STATUS_SUCCESS
+                    && existing.quantity() == remaining) {
+                return;
+            }
+            throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT,
+                    "释放请求与原请求不一致");
+        }
+
         int restored = stockRepository.restore(skuId, remaining);
         if (restored == 0) {
             throw new BizException(ErrorCode.SKU_NOT_FOUND, "普通库存不存在: " + skuId);
@@ -169,7 +188,6 @@ public class InventoryAllocationService implements InventoryAllocationPort {
 
         flowRepository.insert(skuId, bizNo, 3, remaining,
                 invStock.availableStock() - remaining, invStock.availableStock(), invRemark);
-        allocationRepository.insert(activityId, skuId, bizNo, 2, remaining);
     }
 
     @Override
