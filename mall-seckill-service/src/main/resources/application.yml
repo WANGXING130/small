@@ -61,6 +61,13 @@ seckill:
   internal:
     # /internal/** 内部 API 校验 token；未配置时 fail-closed
     token: ${INTERNAL_API_TOKEN:}
+  remote:
+    # 切流阶段：payment/close 通过 HTTP 调用 mall-seckill 内部 API；默认关闭保持单体本地实现
+    # 开启前需完成支付/退款远程调用的事务边界改造（事务后调用 + outbox/补偿）
+    enabled: ${SECKILL_REMOTE_ENABLED:false}
+    base-url: ${SECKILL_SERVICE_URL:http://localhost:8082}
+    connect-timeout-ms: ${SECKILL_CLIENT_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${SECKILL_CLIENT_READ_TIMEOUT_MS:5000}
   state:
     retention-hours: 72
   lock:
