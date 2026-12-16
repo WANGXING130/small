@@ -9,6 +9,7 @@ import org.apache.rocketmq.client.exception.MQClientException;
 import org.apache.rocketmq.common.message.MessageExt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,31 +28,36 @@ public class OrderCloseConsumerConfiguration {
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnProperty(prefix = "seckill.close", name = "normal-consumer-enabled",
             havingValue = "true", matchIfMissing = true)
-    public DefaultMQPushConsumer normalOrderCloseConsumer(SeckillProperties seckillProperties,
-                                                          CloseProperties closeProperties,
-                                                          OrderCloseMessageListener listener)
+    public DefaultMQPushConsumer normalOrderCloseConsumer(
+            SeckillProperties seckillProperties,
+            CloseProperties closeProperties,
+            OrderCloseMessageListener listener,
+            @Value("${seckill.close.consumer-auto-start:true}") boolean autoStart)
             throws MQClientException {
         return build(seckillProperties, closeProperties, listener, 1,
                 closeProperties.getNormalConsumerGroup(),
-                closeProperties.getNormalTopic());
+                closeProperties.getNormalTopic(), autoStart);
     }
 
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnProperty(prefix = "seckill.close", name = "seckill-consumer-enabled",
             havingValue = "true", matchIfMissing = true)
-    public DefaultMQPushConsumer seckillOrderCloseConsumer(SeckillProperties seckillProperties,
-                                                           CloseProperties closeProperties,
-                                                           OrderCloseMessageListener listener)
+    public DefaultMQPushConsumer seckillOrderCloseConsumer(
+            SeckillProperties seckillProperties,
+            CloseProperties closeProperties,
+            OrderCloseMessageListener listener,
+            @Value("${seckill.close.consumer-auto-start:true}") boolean autoStart)
             throws MQClientException {
         return build(seckillProperties, closeProperties, listener, 2,
                 closeProperties.getSeckillConsumerGroup(),
-                closeProperties.getSeckillTopic());
+                closeProperties.getSeckillTopic(), autoStart);
     }
 
     private DefaultMQPushConsumer build(SeckillProperties seckillProperties,
                                         CloseProperties closeProperties,
                                         OrderCloseMessageListener listener,
-                                        int bizType, String group, String topic)
+                                        int bizType, String group, String topic,
+                                        boolean autoStart)
             throws MQClientException {
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(group);
         consumer.setNamesrvAddr(seckillProperties.getMq().getNamesrv());
@@ -69,8 +75,14 @@ public class OrderCloseConsumerConfiguration {
             }
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         });
-        consumer.start();
-        log.info("order close consumer started. group={}, topic={}, bizType={}", group, topic, bizType);
+        if (autoStart) {
+            consumer.start();
+            log.info("order close consumer started. group={}, topic={}, bizType={}",
+                    group, topic, bizType);
+        } else {
+            log.info("order close consumer configured without start (auto-start disabled). "
+                    + "group={}, topic={}, bizType={}", group, topic, bizType);
+        }
         return consumer;
     }
 }
