@@ -5,6 +5,7 @@ import com.mall.close.api.port.NormalOrderClosePort;
 import com.mall.seckill.api.enums.OrderStatus;
 import com.mall.trade.entity.NormalOrder;
 import com.mall.trade.repository.NormalOrderRepository;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -17,6 +18,8 @@ import lombok.RequiredArgsConstructor;
  */
 @Service
 @RequiredArgsConstructor
+@ConditionalOnProperty(prefix = "commerce.remote", name = "enabled",
+        havingValue = "false", matchIfMissing = true)
 public class NormalOrderCloseService implements NormalOrderClosePort {
 
     private final NormalOrderRepository orderRepository;

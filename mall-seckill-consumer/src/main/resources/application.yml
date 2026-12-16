@@ -28,6 +28,8 @@ seckill:
     topic: SECKILL_ORDER_CREATE
     producer-group: seckill-producer-group
     consumer-group: seckill-order-consumer-group
+  internal:
+    token: ${INTERNAL_API_TOKEN:}
   close:
     mq-enabled: true
     namesrv: localhost:9876
@@ -56,6 +58,16 @@ seckill:
       timeout-millis: 2000
   cancel:
     release-quota: true
+
+commerce:
+  internal:
+    token: ${INTERNAL_API_TOKEN:}
+  remote:
+    # 切流阶段：仅当 commerce 已切流且普通订单数据已迁移后显式设置 COMMERCE_REMOTE_ENABLED=true
+    enabled: ${COMMERCE_REMOTE_ENABLED:false}
+    base-url: ${COMMERCE_SERVICE_URL:http://localhost:8084}
+    connect-timeout-ms: ${COMMERCE_CLIENT_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${COMMERCE_CLIENT_READ_TIMEOUT_MS:5000}
 
 server:
   port: 18082

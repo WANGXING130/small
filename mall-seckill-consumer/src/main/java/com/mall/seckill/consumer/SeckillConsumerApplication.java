@@ -1,6 +1,7 @@
 package com.mall.seckill.consumer;
 
 import com.mall.close.CloseMqConfiguration;
+import com.mall.commerce.remote.CommerceRemoteClientConfiguration;
 import com.mall.close.CloseRepositoryConfiguration;
 import com.mall.close.CloseServiceConfiguration;
 import com.mall.close.outbox.CloseOutboxConfiguration;
@@ -25,7 +26,8 @@ import org.springframework.context.annotation.Import;
         CloseMqConfiguration.class,
         CloseServiceConfiguration.class,
         CloseRepositoryConfiguration.class,
-        CloseOutboxConfiguration.class
+        CloseOutboxConfiguration.class,
+        CommerceRemoteClientConfiguration.class
 })
 public class SeckillConsumerApplication {
 
