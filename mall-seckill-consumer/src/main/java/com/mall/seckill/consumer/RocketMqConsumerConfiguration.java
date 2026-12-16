@@ -25,6 +25,8 @@ public class RocketMqConsumerConfiguration {
     private static final Logger log = LoggerFactory.getLogger(RocketMqConsumerConfiguration.class);
 
     @Bean(destroyMethod = "shutdown")
+    @ConditionalOnProperty(prefix = "seckill.mq", name = "order-create-consumer-enabled",
+            havingValue = "true", matchIfMissing = true)
     public DefaultMQPushConsumer seckillOrderConsumer(SeckillProperties properties,
                                                        SeckillMessageListener listener,
                                                        MeterRegistry meterRegistry)

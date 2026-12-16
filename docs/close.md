@@ -81,7 +81,8 @@ publisher.publish(payload.bizType(), payload.orderNo(), delaySeconds);
 1. 查订单：不存在或非待支付 → SKIP；未到期 → 重投；到期才关单；
 2. 本地事务：状态 CAS `0 -> 2` + 按 skuId 升序回补 `inv_stock` + 写 `inv_stock_flow`（`CANCEL:{orderNo}:{skuId}`）；
 3. CAS 失败（已支付/已取消）跳过；
-4. 重复消息由 CAS 保证只回补一次。
+4. 重复消息由 CAS 保证只回补一次；
+5. commerce 切流后：单体 `mall-seckill-consumer` 设置 `COMMERCE_REMOTE_ENABLED=true`（`COMMERCE_SERVICE_URL` 指向 `mall-commerce`，共享 `INTERNAL_API_TOKEN`），`OrderCloseService` 的 `NormalOrderClosePort` 切换为 `mall-commerce-remote` 的 `HttpNormalOrderCloseAdapter`，调用 `POST /internal/commerce/orders/{orderNo}/close`；本地 `NormalOrderCloseService` 不再注册。新普通订单由 `mall-commerce` 的 `commerce_outbox_event` relay 投递 `ORDER_CLOSE_NORMAL`，并可通过 `COMMERCE_JOB_ENABLED=true` 启用 commerce 内置超时关单兜底；同时应关闭单体 `SECKILL_JOB_NORMAL_ORDER_ENABLED`。为避免重启 `mall-seckill-consumer` 后与 `mall-seckill` 双消费秒杀消息，commerce 窗口需使用按 topic 开关：`SECKILL_ORDER_CREATE_CONSUMER_ENABLED=false`、`ORDER_CLOSE_SECKILL_CONSUMER_ENABLED=false`、`ORDER_CLOSE_SECKILL_DLQ_CONSUMER_ENABLED=false`，只保留普通关单与普通 DLQ 消费。
 
 ## 6. 秒杀订单关单
 
