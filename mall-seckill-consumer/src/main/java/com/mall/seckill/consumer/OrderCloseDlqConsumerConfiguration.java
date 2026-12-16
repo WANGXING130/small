@@ -40,7 +40,8 @@ public class OrderCloseDlqConsumerConfiguration {
             @Value("${seckill.close.normal-dlq-consumer-enabled:true}")
             boolean normalDlqEnabled,
             @Value("${seckill.close.seckill-dlq-consumer-enabled:true}")
-            boolean seckillDlqEnabled)
+            boolean seckillDlqEnabled,
+            @Value("${seckill.close.consumer-auto-start:true}") boolean autoStart)
             throws MQClientException {
         String group = closeProperties.getDlqConsumerGroup();
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(group);
@@ -67,8 +68,13 @@ public class OrderCloseDlqConsumerConfiguration {
             }
             return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
         });
-        consumer.start();
-        log.info("order close DLQ consumer started. group={}", group);
+        if (autoStart) {
+            consumer.start();
+            log.info("order close DLQ consumer started. group={}", group);
+        } else {
+            log.info("order close DLQ consumer configured without start (auto-start disabled). group={}",
+                    group);
+        }
         return consumer;
     }
 
