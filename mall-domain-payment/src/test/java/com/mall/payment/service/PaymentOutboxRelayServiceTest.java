@@ -92,6 +92,21 @@ class PaymentOutboxRelayServiceTest {
         verifyNoInteractions(seckillOrderQueryPort, seckillRefundStatePort);
         assertThat(registry.get("payment_outbox_pending").gauge().value()).isEqualTo(3.0);
         assertThat(registry.get("payment_outbox_dead").gauge().value()).isEqualTo(1.0);
+        assertThat(registry.get("payment_outbox_relay_last_run_timestamp_seconds")
+                .gauge().value()).isGreaterThan(0.0);
+    }
+
+    @Test
+    void shouldUpdateHeartbeatEvenWhenPendingQueryFails() {
+        when(outboxRepository.findPending(any(LocalDateTime.class), any(LocalDateTime.class),
+                eq(10))).thenThrow(new IllegalStateException("db down"));
+        PaymentOutboxRelayService service = service();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.relay(10))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(registry.get("payment_outbox_relay_last_run_timestamp_seconds")
+                .gauge().value()).isGreaterThan(0.0);
     }
 
     @Test

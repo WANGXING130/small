@@ -118,6 +118,15 @@ groups:
           summary: "支付退款 outbox 存在长时间未处理事件"
           description: "检查 mall-job payment outbox relay 是否运行、是否被错误关闭或补偿持续失败"
 
+      - alert: PaymentOutboxRelayStale
+        expr: absent_over_time(payment_outbox_relay_last_run_timestamp_seconds[5m]) == 1 or (time() - payment_outbox_relay_last_run_timestamp_seconds > 300)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "支付退款 outbox relay 未运行或心跳过期"
+          description: "mall-job payment outbox relay 超过 5 分钟未执行（进程退出、SECKILL_JOB_PAYMENT_ENABLED=false 或持续抛错），检查 mall-job 健康、开关与数据库"
+
       - alert: OrderCloseDlq
         expr: increase(order_close_dlq_total[5m]) > 0
         for: 1m
