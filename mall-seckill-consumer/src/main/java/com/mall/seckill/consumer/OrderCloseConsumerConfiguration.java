@@ -25,6 +25,8 @@ public class OrderCloseConsumerConfiguration {
     private static final Logger log = LoggerFactory.getLogger(OrderCloseConsumerConfiguration.class);
 
     @Bean(destroyMethod = "shutdown")
+    @ConditionalOnProperty(prefix = "seckill.close", name = "normal-consumer-enabled",
+            havingValue = "true", matchIfMissing = true)
     public DefaultMQPushConsumer normalOrderCloseConsumer(SeckillProperties seckillProperties,
                                                           CloseProperties closeProperties,
                                                           OrderCloseMessageListener listener)
@@ -35,6 +37,8 @@ public class OrderCloseConsumerConfiguration {
     }
 
     @Bean(destroyMethod = "shutdown")
+    @ConditionalOnProperty(prefix = "seckill.close", name = "seckill-consumer-enabled",
+            havingValue = "true", matchIfMissing = true)
     public DefaultMQPushConsumer seckillOrderCloseConsumer(SeckillProperties seckillProperties,
                                                            CloseProperties closeProperties,
                                                            OrderCloseMessageListener listener)

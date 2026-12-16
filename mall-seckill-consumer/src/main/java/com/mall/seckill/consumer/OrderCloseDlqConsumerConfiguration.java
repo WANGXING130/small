@@ -11,6 +11,8 @@ import org.apache.rocketmq.client.exception.MQClientException;
 import org.apache.rocketmq.common.message.MessageExt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,16 +29,28 @@ public class OrderCloseDlqConsumerConfiguration {
     private static final Logger log = LoggerFactory.getLogger(OrderCloseDlqConsumerConfiguration.class);
 
     @Bean(destroyMethod = "shutdown")
-    public DefaultMQPushConsumer orderCloseDlqConsumer(SeckillProperties seckillProperties,
-                                                       CloseProperties closeProperties,
-                                                       OrderCloseDeadRepository deadRepository,
-                                                       MeterRegistry meterRegistry)
+    @ConditionalOnExpression("${seckill.close.mq-enabled:false} and "
+            + "(${seckill.close.normal-dlq-consumer-enabled:true} or "
+            + "${seckill.close.seckill-dlq-consumer-enabled:true})")
+    public DefaultMQPushConsumer orderCloseDlqConsumer(
+            SeckillProperties seckillProperties,
+            CloseProperties closeProperties,
+            OrderCloseDeadRepository deadRepository,
+            MeterRegistry meterRegistry,
+            @Value("${seckill.close.normal-dlq-consumer-enabled:true}")
+            boolean normalDlqEnabled,
+            @Value("${seckill.close.seckill-dlq-consumer-enabled:true}")
+            boolean seckillDlqEnabled)
             throws MQClientException {
         String group = closeProperties.getDlqConsumerGroup();
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(group);
         consumer.setNamesrvAddr(seckillProperties.getMq().getNamesrv());
-        consumer.subscribe("%DLQ%" + closeProperties.getNormalConsumerGroup(), "*");
-        consumer.subscribe("%DLQ%" + closeProperties.getSeckillConsumerGroup(), "*");
+        if (normalDlqEnabled) {
+            consumer.subscribe("%DLQ%" + closeProperties.getNormalConsumerGroup(), "*");
+        }
+        if (seckillDlqEnabled) {
+            consumer.subscribe("%DLQ%" + closeProperties.getSeckillConsumerGroup(), "*");
+        }
         consumer.setConsumeThreadMin(1);
         consumer.setConsumeThreadMax(4);
         consumer.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {

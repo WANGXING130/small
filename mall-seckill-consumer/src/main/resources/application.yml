@@ -22,14 +22,22 @@ spring:
 
 seckill:
   mq:
-    enabled: true
-    consumer-enabled: true
+    enabled: ${SECKILL_MQ_ENABLED:true}
+    consumer-enabled: ${SECKILL_MQ_CONSUMER_ENABLED:true}
+    # 按 topic 独立开关：commerce 切流时只保留普通关单/DLQ 消费，禁用秒杀相关消费者
+    order-create-consumer-enabled: ${SECKILL_ORDER_CREATE_CONSUMER_ENABLED:true}
     namesrv: localhost:9876
     topic: SECKILL_ORDER_CREATE
     producer-group: seckill-producer-group
     consumer-group: seckill-order-consumer-group
+  internal:
+    token: ${INTERNAL_API_TOKEN:}
   close:
-    mq-enabled: true
+    mq-enabled: ${SECKILL_CLOSE_MQ_ENABLED:true}
+    normal-consumer-enabled: ${ORDER_CLOSE_NORMAL_CONSUMER_ENABLED:true}
+    seckill-consumer-enabled: ${ORDER_CLOSE_SECKILL_CONSUMER_ENABLED:true}
+    normal-dlq-consumer-enabled: ${ORDER_CLOSE_NORMAL_DLQ_CONSUMER_ENABLED:true}
+    seckill-dlq-consumer-enabled: ${ORDER_CLOSE_SECKILL_DLQ_CONSUMER_ENABLED:true}
     namesrv: localhost:9876
     normal-topic: ORDER_CLOSE_NORMAL
     seckill-topic: ORDER_CLOSE_SECKILL
@@ -56,6 +64,16 @@ seckill:
       timeout-millis: 2000
   cancel:
     release-quota: true
+
+commerce:
+  internal:
+    token: ${INTERNAL_API_TOKEN:}
+  remote:
+    # 切流阶段：仅当 commerce 已切流且普通订单数据已迁移后显式设置 COMMERCE_REMOTE_ENABLED=true
+    enabled: ${COMMERCE_REMOTE_ENABLED:false}
+    base-url: ${COMMERCE_SERVICE_URL:http://localhost:8084}
+    connect-timeout-ms: ${COMMERCE_CLIENT_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${COMMERCE_CLIENT_READ_TIMEOUT_MS:5000}
 
 server:
   port: 18082

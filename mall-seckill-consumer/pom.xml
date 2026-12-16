@@ -33,6 +33,10 @@
         </dependency>
         <dependency>
             <groupId>com.mall</groupId>
+            <artifactId>mall-commerce-remote</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mall</groupId>
             <artifactId>mall-api-close</artifactId>
         </dependency>
         <dependency>
